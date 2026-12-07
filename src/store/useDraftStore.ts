@@ -1,0 +1,264 @@
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+
+import { createId } from '@/lib/id';
+import type {
+  Area,
+  Draft,
+  DraftPhase,
+  MeasureMode,
+  Point,
+  TrackPoint,
+} from '@/types/domain';
+
+import { movePointTo } from './useAreasStore';
+import { STORAGE_KEYS } from './keys';
+import { backUpOnce, migrateDraftFromV1 } from './migrations';
+import { partId } from './parts';
+import { createThrottledStorage, TRACK_WRITE_INTERVAL_MS } from './storage';
+
+const draftStorage = createThrottledStorage(TRACK_WRITE_INTERVAL_MS);
+
+/** Version 2 has a name instead of the old form's fields, and parts. */
+const DRAFT_VERSION = 2;
+
+type DraftState = {
+  draft: Draft | null;
+
+  createDraft: (name: string, mode: MeasureMode) => void;
+  beginMeasuring: () => void;
+  setPhase: (phase: DraftPhase) => void;
+  pause: () => void;
+  resume: () => void;
+
+  addPoint: (point: Point) => void;
+  /**
+   * Replaces a point with a newer reading of the same one, such as a free
+   * mode corner averaged over more readings. Unlike `movePoint` it is not a
+   * correction, and it is batched like the trail.
+   */
+  updatePoint: (point: Point) => void;
+  movePoint: (pointId: string, latitude: number, longitude: number) => void;
+  /** Replaces the whole list, after quad reordering or track simplification. */
+  setPoints: (points: Point[]) => void;
+
+  /**
+   * "Alan Ekle": the points being measured become a finished part of the
+   * region, and measuring starts over for the next one.
+   */
+  startNextPart: () => void;
+  /** Undoes `startNextPart` while the new part has no points yet. */
+  reopenLastPart: () => void;
+
+  /** Batched: with `updatePoint`, the only actions not written through at once. */
+  addTrackPoint: (trackPoint: Omit<TrackPoint, 'segment'>) => void;
+
+  discardDraft: () => void;
+
+  /** Writes any batched track points now. */
+  flush: () => void;
+};
+
+type PersistedDraft = Pick<DraftState, 'draft'>;
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/** Total measured seconds, including the span currently running. */
+export function draftActiveDurationSec(
+  draft: Draft,
+  now: number = Date.now(),
+): number {
+  const running = draft.lastResumedAt
+    ? Math.max(0, (now - Date.parse(draft.lastResumedAt)) / 1000)
+    : 0;
+  return Math.round(draft.activeDurationSec + running);
+}
+
+/**
+ * The Area a draft becomes when saved. The points being measured form the
+ * last part; the walked track is stored separately, so only its size is kept.
+ */
+export function areaFromDraft(draft: Draft, finishedAt: string): Area {
+  const parts =
+    draft.points.length > 0
+      ? [
+          ...draft.parts,
+          { id: partId(draft.id, draft.parts.length + 1), points: draft.points },
+        ]
+      : draft.parts;
+
+  return {
+    id: draft.id,
+    name: draft.name,
+    mode: draft.mode,
+    parts,
+    trackPointCount: draft.track.length,
+    activeDurationSec: draftActiveDurationSec(draft, Date.parse(finishedAt)),
+    startedAt: draft.startedAt ?? draft.createdAt,
+    finishedAt,
+    createdAt: finishedAt,
+    updatedAt: finishedAt,
+  };
+}
+
+export const useDraftStore = create<DraftState>()(
+  persist(
+    (set, get) => {
+      /** Applies a change and writes it out at once. */
+      const setNow = (updater: (draft: Draft) => Draft) => {
+        const current = get().draft;
+        if (!current) return;
+        set({ draft: { ...updater(current), updatedAt: nowIso() } });
+        draftStorage.flush();
+      };
+
+      return {
+        draft: null,
+
+        createDraft: (name, mode) => {
+          const timestamp = nowIso();
+          set({
+            draft: {
+              id: createId(),
+              name,
+              mode,
+              phase: 'ready',
+              parts: [],
+              points: [],
+              track: [],
+              segment: 0,
+              startedAt: null,
+              activeDurationSec: 0,
+              lastResumedAt: null,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+          });
+          draftStorage.flush();
+        },
+
+        beginMeasuring: () =>
+          setNow((draft) => {
+            const timestamp = nowIso();
+            return {
+              ...draft,
+              phase: 'measuring',
+              startedAt: draft.startedAt ?? timestamp,
+              lastResumedAt: timestamp,
+            };
+          }),
+
+        setPhase: (phase) => setNow((draft) => ({ ...draft, phase })),
+
+        pause: () =>
+          setNow((draft) => ({
+            ...draft,
+            phase: 'paused',
+            activeDurationSec: draftActiveDurationSec(draft),
+            lastResumedAt: null,
+          })),
+
+        resume: () =>
+          setNow((draft) => ({
+            ...draft,
+            phase: 'measuring',
+            lastResumedAt: nowIso(),
+            segment: draft.segment + 1,
+          })),
+
+        addPoint: (point) =>
+          setNow((draft) => ({ ...draft, points: [...draft.points, point] })),
+
+        movePoint: (pointId, latitude, longitude) =>
+          setNow((draft) => ({
+            ...draft,
+            points: draft.points.map((point) =>
+              point.id === pointId
+                ? movePointTo(point, latitude, longitude)
+                : point,
+            ),
+          })),
+
+        updatePoint: (point) => {
+          const current = get().draft;
+          if (!current) return;
+          // No flush: the corner was written when it was made, and the throttled
+          // storage coalesces these refinements.
+          set({
+            draft: {
+              ...current,
+              points: current.points.map((entry) =>
+                entry.id === point.id ? point : entry,
+              ),
+              updatedAt: nowIso(),
+            },
+          });
+        },
+
+        setPoints: (points) => setNow((draft) => ({ ...draft, points })),
+
+        startNextPart: () =>
+          setNow((draft) => {
+            if (draft.points.length === 0) return draft;
+            return {
+              ...draft,
+              phase: 'measuring',
+              parts: [
+                ...draft.parts,
+                {
+                  id: partId(draft.id, draft.parts.length + 1),
+                  points: draft.points,
+                },
+              ],
+              points: [],
+            };
+          }),
+
+        reopenLastPart: () =>
+          setNow((draft) => {
+            const last = draft.parts.at(-1);
+            if (!last || draft.points.length > 0) return draft;
+            return {
+              ...draft,
+              phase: 'review',
+              parts: draft.parts.slice(0, -1),
+              points: last.points,
+            };
+          }),
+
+        addTrackPoint: (trackPoint) => {
+          const current = get().draft;
+          if (!current) return;
+          // No flush: the throttled storage coalesces these writes.
+          set({
+            draft: {
+              ...current,
+              track: [...current.track, { ...trackPoint, segment: current.segment }],
+              updatedAt: nowIso(),
+            },
+          });
+        },
+
+        discardDraft: () => {
+          set({ draft: null });
+          draftStorage.flush();
+        },
+
+        flush: () => draftStorage.flush(),
+      };
+    },
+    {
+      name: STORAGE_KEYS.draft,
+      version: DRAFT_VERSION,
+      storage: createJSONStorage<PersistedDraft>(() => draftStorage.storage),
+      partialize: (state): PersistedDraft => ({ draft: state.draft }),
+      migrate: async (persisted, version): Promise<PersistedDraft> => {
+        if (version >= DRAFT_VERSION) return persisted as PersistedDraft;
+        await backUpOnce(STORAGE_KEYS.draftBackupV1, persisted, version);
+        return migrateDraftFromV1(persisted);
+      },
+    },
+  ),
+);

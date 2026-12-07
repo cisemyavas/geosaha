@@ -1,0 +1,1 @@
+export { foldTurkish } from './fold';

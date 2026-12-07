@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "GeoSaha",
+    "slug": "geosaha",
+    "version": "1.0.4",
+    "orientation": "portrait",
+    "scheme": "geosaha",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F6F8F7",
+    "primaryColor": "#0E7C66",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.geosaha.app"
+    },
+    "android": {
+      "package": "com.geosaha.app",
+      "versionCode": 5,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#0E7C66",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F6F8F7"
+        }
+      ],
+      "expo-system-ui",
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "GeoSaha, alan ölçümü sırasında konumunuzu haritada göstermek ve ölçüm noktalarını kaydetmek için konumunuzu kullanır."
+        }
+      ],
+      "expo-sharing"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "3038cadf-9edd-4602-883d-5aeeb9839da6"
+      }
+    }
+  }
+}
