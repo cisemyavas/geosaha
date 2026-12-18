@@ -26,7 +26,7 @@ function roundAccuracy(accuracyM: number | null): number | null {
   return accuracyM === null ? null : Math.round(accuracyM * 10) / 10;
 }
 
-/** Coordinates keep the export's 7 decimals (about 1 cm). */
+/** Coordinates keep 7 decimals (about 1 cm). */
 export function encodeTrack(track: readonly TrackPoint[]): StoredTrack {
   const firstRecordedAt = track[0]?.recordedAt ?? EPOCH_ISO;
   const start = Date.parse(firstRecordedAt);

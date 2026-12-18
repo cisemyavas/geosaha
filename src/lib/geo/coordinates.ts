@@ -41,10 +41,14 @@ export function toPosition(point: LatLng): Position {
 /**
  * Builds a GeoJSON linear ring: positions in order, first repeated at the end.
  * Returns an empty array for fewer than 3 points, which cannot form a ring.
+ * `position` rounds each point; the closing check compares the rounded values.
  */
-export function toClosedRing(points: readonly LatLng[]): Position[] {
+export function toClosedRing(
+  points: readonly LatLng[],
+  position: (point: LatLng) => Position = toPosition,
+): Position[] {
   if (points.length < 3) return [];
-  const ring = points.map(toPosition);
+  const ring = points.map((point) => position(point));
   const first = ring[0];
   const last = ring[ring.length - 1];
   if (!first || !last) return [];

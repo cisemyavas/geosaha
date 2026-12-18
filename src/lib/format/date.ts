@@ -88,10 +88,3 @@ export function formatTime(isoUtc: string): string {
   if (!parts) return '—';
   return `${pad(parts.hours)}:${pad(parts.minutes)}`;
 }
-
-/** Compact stamp for file names: `20261203-1223`. */
-export function formatFileTimestamp(isoUtc: string): string {
-  const parts = toTurkeyParts(isoUtc);
-  if (!parts) return '00000000-0000';
-  return `${parts.year}${pad(parts.month + 1)}${pad(parts.day)}-${pad(parts.hours)}${pad(parts.minutes)}`;
-}

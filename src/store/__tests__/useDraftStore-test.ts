@@ -1,12 +1,9 @@
 import { buildFreePolygon } from '@/features/measure/freePolygon';
-import { toOffsetIso } from '@/lib/format/date';
-import { offsetByMeters, toPosition } from '@/lib/geo/coordinates';
+import { offsetByMeters, roundCoordinate } from '@/lib/geo/coordinates';
 import {
+  buildAreaCollection,
   buildExportPayload,
-  buildFeatureCollection,
-  isTrackFeature,
-  validateFeatureCollection,
-  type GeoSahaFeatureCollection,
+  validateAreaCollection,
 } from '@/lib/geojson';
 import { ANKARA, makePoint, squarePoints } from '@/test-support/fixtures';
 import type { KvStoreMock } from '@/test-support/kvStoreMock';
@@ -253,7 +250,7 @@ describe('regions', () => {
     expect(currentDraft().points.map((point) => point.id)).toEqual(['b1']);
   });
 
-  it('saves two car parks as one record that exports as one MultiPolygon', async () => {
+  it('saves two car parks as one record that exports as one file, a polygon each', async () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
@@ -269,17 +266,19 @@ describe('regions', () => {
     expect(area.parts.map((part) => part.points.length)).toEqual([4, 4]);
     expect(area.parts.map((part) => part.side)).toEqual(['L', 'RL']);
 
-    const collection = buildFeatureCollection([area]);
-    expect(validateFeatureCollection(collection)).toEqual([]);
-
-    const regions = collection.features.filter(
-      (feature) => feature.properties.featureType === 'area',
-    );
-    expect(regions).toHaveLength(1);
-    const geometry = regions[0]?.geometry;
-    expect(geometry?.type).toBe('MultiPolygon');
-    if (geometry?.type !== 'MultiPolygon') return;
-    expect(geometry.coordinates).toHaveLength(2);
+    const build = buildAreaCollection(area);
+    if (!build.ok) throw new Error('expected a writable area');
+    const { collection } = build;
+    expect(validateAreaCollection(collection)).toEqual([]);
+    expect(collection.areaId).toBe(AREA_ID);
+    expect(collection.features.map((feature) => feature.geometry.type)).toEqual([
+      'Polygon',
+      'Polygon',
+    ]);
+    expect(collection.features.map((feature) => feature.properties.side)).toEqual([
+      'L',
+      'RL',
+    ]);
   });
 });
 
@@ -315,7 +314,7 @@ describe('a free walk', () => {
     );
   }
 
-  it('puts every reading of the walk in the file, pause included', async () => {
+  it('keeps every reading of the walk on the phone and none of it in the file', async () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'free');
     store.addPoint(
@@ -344,26 +343,27 @@ describe('a free walk', () => {
     if (!area) throw new Error('expected an area');
     const saved = await loadTrack(area.id);
 
-    const payload = buildExportPayload(
-      [area],
-      '2026-12-04T09:30:00.000Z',
-      new Map([[area.id, saved]]),
+    // The walk stays on the phone, every reading of it, pause included.
+    expect(saved).toEqual(
+      recorded.map((reading) => ({
+        ...reading,
+        latitude: roundCoordinate(reading.latitude),
+        longitude: roundCoordinate(reading.longitude),
+      })),
     );
-    expect(payload.problems).toEqual([]);
-    expect(payload.trackPointCount).toBe(recorded.length);
+    expect(new Set(saved.map((reading) => reading.segment)).size).toBe(2);
 
-    // Read back as any GIS tool would, from the text that leaves the phone.
-    const file = JSON.parse(payload.text) as GeoSahaFeatureCollection;
-    const track = file.features.find(isTrackFeature);
-    if (track?.geometry.type !== 'MultiLineString') {
-      throw new Error('expected the walk in two lines');
-    }
-
-    expect(track.geometry.coordinates.map((line) => line.length)).toEqual([25, 24]);
-    expect(track.geometry.coordinates.flat()).toEqual(recorded.map(toPosition));
-    expect(track.properties.recordedAt).toEqual(
-      recorded.map((reading) => toOffsetIso(reading.recordedAt)),
-    );
+    // The file carries the outline and its side, and nothing of the walk.
+    const [file] = buildExportPayload([area]).files;
+    if (!file) throw new Error('expected a file');
+    expect(file.problems).toEqual([]);
+    const parsed = JSON.parse(file.text) as {
+      features: { properties: unknown; geometry: { type: string } }[];
+    };
+    expect(parsed.features).toHaveLength(1);
+    expect(parsed.features[0]?.properties).toEqual({ side: 'R' });
+    expect(parsed.features[0]?.geometry.type).toBe('Polygon');
+    expect(file.text).not.toContain('2026-');
   });
 });
 

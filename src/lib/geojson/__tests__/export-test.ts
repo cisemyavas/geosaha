@@ -1,744 +1,468 @@
-import { offsetByMeters } from '@/lib/geo/coordinates';
-import type { Area, Point, TrackPoint } from '@/types/domain';
+import { makeArea, makePoint } from '@/test-support/fixtures';
+import type { Area, Point, Side } from '@/types/domain';
 
 import {
-  buildFeatureCollection,
-  serializeFeatureCollection,
+  areaIdValue,
+  buildAreaCollection,
+  serializeAreaCollection,
   toCounterClockwiseRing,
 } from '../export';
-import { GEOSAHA_SCHEMA_VERSION, isTrackFeature } from '../types';
-import { validateFeatureCollection } from '../validate';
+import type { AreaFeatureCollection } from '../types';
+import { validateAreaCollection } from '../validate';
 
-const EXPORTED_AT = '2026-12-03T11:02:11.000Z';
+/** The sample the format was agreed on, character for character. */
+const SAMPLE = `{
+  "type": "FeatureCollection",
+  "name": "Örnek Cadde",
+  "areaId": 6000,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "side": "L"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [28.977000, 41.008030],
+            [28.977550, 41.008030],
+            [28.977550, 41.008057],
+            [28.977000, 41.008057],
+            [28.977000, 41.008030]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "side": "L"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [28.977650, 41.008030],
+            [28.978200, 41.008030],
+            [28.978200, 41.008057],
+            [28.977650, 41.008057],
+            [28.977650, 41.008030]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "side": "R"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [28.977000, 41.007943],
+            [28.978200, 41.007943],
+            [28.978200, 41.007970],
+            [28.977000, 41.007970],
+            [28.977000, 41.007943]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "side": "RL"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [28.978260, 41.007943],
+            [28.978500, 41.007943],
+            [28.978500, 41.008057],
+            [28.978260, 41.008057],
+            [28.978260, 41.007943]
+          ]
+        ]
+      }
+    }
+  ]
+}`;
 
-function point(overrides: Partial<Point> & { id: string }): Point {
-  return {
-    role: 'corner',
-    latitude: 39.925101,
-    longitude: 32.866012,
-    originalLatitude: null,
-    originalLongitude: null,
-    altitudeM: null,
-    accuracyM: 2.8,
-    spreadM: null,
-    sampleCount: 5,
-    edited: false,
-    capturedAt: '2026-12-03T09:15:40.000Z',
-    ...overrides,
-  };
-}
-
-const PARCEL: Point[] = [
-  point({ id: 'p1', latitude: 39.925101, longitude: 32.866012 }),
-  point({ id: 'p2', latitude: 39.925134, longitude: 32.867201 }),
-  point({ id: 'p3', latitude: 39.925902, longitude: 32.867188 }),
-  point({ id: 'p4', latitude: 39.925871, longitude: 32.866034 }),
-];
-
-/** A second parcel a little to the east, for regions of several parts. */
-const EAST_PARCEL: Point[] = [
-  point({ id: 'e1', latitude: 39.9251, longitude: 32.869, accuracyM: 4 }),
-  point({ id: 'e2', latitude: 39.9251, longitude: 32.87, accuracyM: 4 }),
-  point({ id: 'e3', latitude: 39.9258, longitude: 32.87, accuracyM: 4 }),
-];
-
-/** Matches the worked example in the project spec. */
-const AREA: Area = {
-  id: '3f2b8c1e-0000-4000-8000-000000000001',
-  externalId: null,
-  name: 'Kuzey Otopark Alanı',
-  mode: 'quad',
-  parts: [{ id: 'part-1', points: PARCEL, side: null }],
-  trackPointCount: 0,
-  activeDurationSec: 540,
-  startedAt: '2026-12-03T09:14:05.000Z',
-  finishedAt: '2026-12-03T09:23:05.000Z',
-  createdAt: '2026-12-03T09:23:05.000Z',
-  updatedAt: '2026-12-03T09:23:05.000Z',
+type SampleFile = {
+  name: string;
+  areaId: number;
+  features: {
+    properties: { side: Side };
+    geometry: { coordinates: [number, number][][] };
+  }[];
 };
 
-/** The example area with its single part replaced. */
-function withPoints(points: Point[], overrides: Partial<Area> = {}): Area {
-  return { ...AREA, parts: [{ id: 'part-1', points, side: null }], ...overrides };
-}
+const sample = JSON.parse(SAMPLE) as SampleFile;
 
-/** The example area as a region of the given parts. */
-function withParts(...parts: Point[][]): Area {
-  return {
-    ...AREA,
-    parts: parts.map((points, index) => ({
-      id: `part-${index + 1}`,
-      points,
-      side: null,
-    })),
-  };
-}
-
-function build(areas: readonly Area[] = [AREA]) {
-  return buildFeatureCollection(areas, EXPORTED_AT);
-}
-
-function pointProperties(collection: ReturnType<typeof build>) {
-  return collection.features.flatMap((f) =>
-    f.properties.featureType === 'point' ? [f.properties] : [],
+/** Corners as a surveyor would have measured them: no closing repeat. */
+function corners(ring: readonly [number, number][], prefix: string): Point[] {
+  return ring.slice(0, -1).map(([longitude, latitude], index) =>
+    makePoint({ id: `${prefix}${index + 1}`, longitude, latitude }),
   );
 }
 
-describe('buildFeatureCollection', () => {
-  it('writes a FeatureCollection with the geosaha metadata block', () => {
-    const collection = build();
+/** The sample's area as the app stores it after measuring its four parts. */
+function sampleArea(overrides: Partial<Area> = {}): Area {
+  return makeArea({
+    id: 'sample',
+    name: sample.name,
+    externalId: String(sample.areaId),
+    parts: sample.features.map((feature, index) => ({
+      id: `sample-${index + 1}`,
+      side: feature.properties.side,
+      points: corners(feature.geometry.coordinates[0] ?? [], `s${index + 1}-`),
+    })),
+    ...overrides,
+  });
+}
 
-    expect(collection.type).toBe('FeatureCollection');
-    expect(collection.geosaha).toEqual({
-      schemaVersion: GEOSAHA_SCHEMA_VERSION,
-      exportedAt: '2026-12-03T14:02:11+03:00',
-      areaCount: 1,
-    });
+/** A single-part area around the given corners. */
+function areaOf(points: Point[], overrides: Partial<Area> = {}): Area {
+  return makeArea({
+    id: 'one',
+    name: 'Kuzey Otopark Alanı',
+    externalId: '6001',
+    parts: [{ id: 'one-1', points, side: 'R' }],
+    ...overrides,
+  });
+}
+
+function collectionOf(area: Area): AreaFeatureCollection {
+  const build = buildAreaCollection(area);
+  if (!build.ok) throw new Error(`not writable: ${build.blockers.join(', ')}`);
+  return build.collection;
+}
+
+function write(area: Area): string {
+  return serializeAreaCollection(collectionOf(area));
+}
+
+const SQUARE = [
+  makePoint({ id: 'p1', latitude: 39.925101, longitude: 32.866012 }),
+  makePoint({ id: 'p2', latitude: 39.925134, longitude: 32.867201 }),
+  makePoint({ id: 'p3', latitude: 39.925902, longitude: 32.867188 }),
+  makePoint({ id: 'p4', latitude: 39.925871, longitude: 32.866034 }),
+];
+
+describe('the written file', () => {
+  it('reproduces the agreed sample character for character', () => {
+    expect(write(sampleArea())).toBe(SAMPLE);
   });
 
-  it('emits one Polygon plus one Point per vertex', () => {
-    const collection = build();
-
-    const polygons = collection.features.filter(
-      (f) => f.geometry.type === 'Polygon',
-    );
-    const points = collection.features.filter(
-      (f) => f.geometry.type === 'Point',
-    );
-
-    expect(polygons).toHaveLength(1);
-    expect(points).toHaveLength(4);
-  });
-
-  it('carries exactly the area properties of schema 4', () => {
-    const [areaFeature] = build().features;
-    if (!areaFeature || areaFeature.properties.featureType !== 'area') {
-      throw new Error('expected an area feature first');
-    }
-
-    expect(areaFeature.id).toBe(AREA.id);
-    // toEqual, not toMatchObject: the place fields, surveyor and the computed
-    // totals must be gone, not merely outnumbered.
-    expect(areaFeature.properties).toEqual({
-      featureType: 'area',
-      name: 'Kuzey Otopark Alanı',
-      mode: 'quad',
-      modeLabel: 'Dörtgen',
-      partCount: 1,
-      pointCount: 4,
-      avgAccuracyM: 2.8,
-      startedAt: '2026-12-03T12:14:05+03:00',
-      finishedAt: '2026-12-03T12:23:05+03:00',
-      durationSec: 540,
-    });
-  });
-
-  it('numbers points from 1 in ring order, all in part 1', () => {
-    const properties = pointProperties(build());
-    expect(properties.map((p) => p.seq)).toEqual([1, 2, 3, 4]);
-    expect(properties.map((p) => p.part)).toEqual([1, 1, 1, 1]);
-  });
-
-  it('uses each point id as its Feature id', () => {
-    const points = build().features.filter(
-      (f) => f.properties.featureType === 'point',
-    );
-    expect(points.map((f) => f.id)).toEqual(['p1', 'p2', 'p3', 'p4']);
-  });
-
-  it('labels point roles in Turkish', () => {
-    const area = withPoints(
-      [
-        point({ id: 'a', role: 'start' }),
-        point({ id: 'b', role: 'pin', latitude: 39.9252 }),
-        point({ id: 'c', role: 'track', latitude: 39.9253 }),
-      ],
-      { mode: 'free' },
-    );
-
-    const labels = build([area])
-      .features.filter((f) => f.properties.featureType === 'point')
-      .map((f) =>
-        f.properties.featureType === 'point' ? f.properties.roleLabel : '',
-      );
-
-    expect(labels).toEqual(['Başlangıç', 'Pin', 'İz']);
-  });
-
-  it('reports a corrected point with its original position', () => {
-    const area = withPoints([
-      point({
-        id: 'moved',
-        latitude: 39.93,
-        longitude: 32.87,
-        originalLatitude: 39.925101,
-        originalLongitude: 32.866012,
-        edited: true,
+  it('writes a part measured clockwise counter-clockwise, from its first corner', () => {
+    const area = sampleArea();
+    const clockwise: Area = {
+      ...area,
+      parts: area.parts.map((part) => {
+        const [first, ...rest] = part.points;
+        return { ...part, points: first ? [first, ...rest.reverse()] : [] };
       }),
-      ...PARCEL.slice(1),
+    };
+
+    expect(write(clockwise)).toBe(SAMPLE);
+  });
+
+  it('carries the agreed fields and nothing else', () => {
+    const text = write(sampleArea());
+    const file = JSON.parse(text) as Record<string, unknown> & {
+      features: (Record<string, unknown> & {
+        properties: Record<string, unknown>;
+        geometry: Record<string, unknown>;
+      })[];
+    };
+
+    expect(Object.keys(file)).toEqual(['type', 'name', 'areaId', 'features']);
+    for (const feature of file.features) {
+      expect(Object.keys(feature)).toEqual(['type', 'properties', 'geometry']);
+      expect(Object.keys(feature.properties)).toEqual(['side']);
+      expect(Object.keys(feature.geometry)).toEqual(['type', 'coordinates']);
+    }
+  });
+
+  it('leaves times, accuracies and internal ids on the phone', () => {
+    const area = sampleArea();
+    const text = write(area);
+
+    expect(text).not.toContain('2026-');
+    expect(text).not.toContain(area.id);
+    expect(text).not.toContain('s1-1');
+    for (const word of ['accuracy', 'captured', 'started', 'finished', 'track', 'mode']) {
+      expect(text.toLowerCase()).not.toContain(word);
+    }
+  });
+
+  it('rounds to six decimals and keeps the trailing zeros', () => {
+    const text = write(
+      areaOf([
+        makePoint({ id: 'a', latitude: 39.92510049, longitude: 32.8660126 }),
+        ...SQUARE.slice(1),
+      ]),
+    );
+
+    expect(text).toContain('[32.866013, 39.925100]');
+  });
+
+  it('writes a minus zero as zero', () => {
+    const text = write(
+      areaOf([
+        makePoint({ id: 'a', latitude: 0, longitude: -0.0000004 }),
+        makePoint({ id: 'b', latitude: 0, longitude: 0.0001 }),
+        makePoint({ id: 'c', latitude: 0.0001, longitude: 0.0001 }),
+        makePoint({ id: 'd', latitude: 0.0001, longitude: -0.0000004 }),
+      ]),
+    );
+
+    expect(text).toContain('[0.000000, 0.000000]');
+    expect(text).not.toContain('-0.000000');
+  });
+
+  it('closes every ring on its first corner', () => {
+    for (const feature of collectionOf(sampleArea()).features) {
+      const [ring = []] = feature.geometry.coordinates;
+      expect(ring).toHaveLength(5);
+      expect(ring.at(-1)).toEqual(ring[0]);
+    }
+  });
+
+  it('writes each part as its own Polygon, in measuring order, with its side', () => {
+    const { features } = collectionOf(sampleArea());
+
+    expect(features.map((feature) => feature.geometry.type)).toEqual([
+      'Polygon',
+      'Polygon',
+      'Polygon',
+      'Polygon',
     ]);
-
-    const moved = build([area]).features.find((f) => f.id === 'moved');
-    if (!moved || moved.properties.featureType !== 'point') {
-      throw new Error('expected the corrected point');
-    }
-
-    expect(moved.properties.edited).toBe(true);
-    expect(moved.properties.originalLatitude).toBe(39.925101);
-    expect(moved.properties.originalLongitude).toBe(32.866012);
-    expect(moved.geometry.coordinates).toEqual([32.87, 39.93]);
-  });
-
-  it('closes the ring and writes positions as [longitude, latitude]', () => {
-    const [areaFeature] = build().features;
-    if (!areaFeature || areaFeature.geometry.type !== 'Polygon') {
-      throw new Error('expected a polygon');
-    }
-
-    const ring = areaFeature.geometry.coordinates[0];
-    expect(ring).toHaveLength(5);
-    expect(ring?.[0]).toEqual(ring?.[4]);
-    // Longitude first, then latitude.
-    expect(ring?.[0]).toEqual([32.866012, 39.925101]);
-  });
-
-  it('winds the exterior ring counter-clockwise', () => {
-    const [areaFeature] = build().features;
-    if (!areaFeature || areaFeature.geometry.type !== 'Polygon') {
-      throw new Error('expected a polygon');
-    }
-    const ring = areaFeature.geometry.coordinates[0] ?? [];
-    expect(signedArea(ring)).toBeGreaterThan(0);
-  });
-
-  it('exports several areas in order', () => {
-    const second: Area = { ...AREA, id: 'second', name: 'B' };
-    const collection = build([AREA, second]);
-
-    expect(collection.geosaha.areaCount).toBe(2);
-    expect(collection.features).toHaveLength(10);
-    expect(collection.features[0]?.id).toBe(AREA.id);
-    expect(collection.features[5]?.id).toBe('second');
-  });
-
-  it('skips an area that cannot form a ring', () => {
-    const broken = withPoints([point({ id: 'only' })], { id: 'broken' });
-    const collection = build([broken]);
-
-    expect(collection.geosaha.areaCount).toBe(0);
-    expect(collection.features).toHaveLength(0);
-  });
-
-  it('writes a region of several parts as one MultiPolygon', () => {
-    const [areaFeature] = build([withParts(PARCEL, EAST_PARCEL)]).features;
-    if (!areaFeature || areaFeature.geometry.type !== 'MultiPolygon') {
-      throw new Error('expected a MultiPolygon');
-    }
-
-    const polygons = areaFeature.geometry.coordinates;
-    expect(polygons).toHaveLength(2);
-    for (const [ring] of polygons) {
-      expect(ring?.[0]).toEqual(ring?.at(-1));
-      expect(signedArea(ring ?? [])).toBeGreaterThan(0);
-    }
-    expect(areaFeature.properties).toMatchObject({ partCount: 2, pointCount: 7 });
-  });
-
-  it('numbers points within their part', () => {
-    const properties = pointProperties(build([withParts(PARCEL, EAST_PARCEL)]));
-
-    expect(properties.map((p) => [p.part, p.seq])).toEqual([
-      [1, 1],
-      [1, 2],
-      [1, 3],
-      [1, 4],
-      [2, 1],
-      [2, 2],
-      [2, 3],
+    expect(features.map((feature) => feature.properties.side)).toEqual([
+      'L',
+      'L',
+      'R',
+      'RL',
     ]);
   });
 
-  it('takes the median accuracy over every part', () => {
-    // Four points at 2.8 m and three at 4 m: the median is 2.8.
-    const [areaFeature] = build([withParts(PARCEL, EAST_PARCEL)]).features;
-    expect(areaFeature?.properties).toMatchObject({ avgAccuracyM: 2.8 });
+  it('leaves out a part too small to outline and keeps the rest', () => {
+    const area = sampleArea();
+    const withStray: Area = {
+      ...area,
+      parts: [
+        ...area.parts,
+        { id: 'stray', points: [makePoint({ id: 'x' })], side: 'L' },
+      ],
+    };
+
+    expect(write(withStray)).toBe(SAMPLE);
   });
 
-  it('leaves out a part that cannot form a ring and keeps the rest', () => {
-    const collection = build([withParts(PARCEL, [point({ id: 'stray' })])]);
-    const [areaFeature] = collection.features;
+  it('writes the name as JSON text, quotes and all', () => {
+    const name = 'Kuzey "B" Blok \\ Çıkış';
+    const file = JSON.parse(write(areaOf(SQUARE, { name }))) as { name: string };
 
-    expect(areaFeature?.geometry.type).toBe('Polygon');
-    expect(areaFeature?.properties).toMatchObject({ partCount: 1, pointCount: 4 });
-    expect(collection.features.some((f) => f.id === 'stray')).toBe(false);
-    expect(validateFeatureCollection(collection)).toEqual([]);
+    expect(file.name).toBe(name);
   });
 
-  it('serializes to pretty-printed JSON that parses back', () => {
-    const collection = build();
-    const text = serializeFeatureCollection(collection);
+  it('writes an ID with letters as text', () => {
+    const text = write(areaOf(SQUARE, { externalId: 'KO-6000' }));
 
-    expect(text).toContain('\n  ');
-    expect(JSON.parse(text)).toEqual(collection);
+    expect(text).toContain('\n  "areaId": "KO-6000",\n');
+  });
+
+  it('writes an ID of digits as a number', () => {
+    const text = write(areaOf(SQUARE, { externalId: ' 6001 ' }));
+
+    expect(text).toContain('\n  "areaId": 6001,\n');
+  });
+
+  it('parses back as exactly the collection it was written from', () => {
+    const collection = collectionOf(sampleArea());
+
+    expect(JSON.parse(serializeAreaCollection(collection))).toEqual(collection);
   });
 });
 
-describe('validateFeatureCollection', () => {
-  it('accepts a freshly built export', () => {
-    expect(validateFeatureCollection(build())).toEqual([]);
+describe('areaIdValue', () => {
+  it('turns digits without a leading zero into a number', () => {
+    expect(areaIdValue('6000')).toBe(6000);
+    expect(areaIdValue('0')).toBe(0);
+    expect(areaIdValue(' 6000 ')).toBe(6000);
   });
 
-  it('accepts a free-mode export', () => {
-    const area = withPoints(
-      [
-        point({ id: 'a', role: 'start' }),
-        point({ id: 'b', role: 'pin', latitude: 39.9255 }),
-        point({ id: 'c', role: 'track', latitude: 39.9258, longitude: 32.8668 }),
-      ],
-      { mode: 'free', trackPointCount: 120 },
-    );
-    expect(validateFeatureCollection(build([area]))).toEqual([]);
-  });
-
-  it('accepts a region export', () => {
-    expect(
-      validateFeatureCollection(build([withParts(PARCEL, EAST_PARCEL)])),
-    ).toEqual([]);
-  });
-
-  it('catches a single part written as a MultiPolygon', () => {
-    const collection = build();
-    const [areaFeature] = collection.features;
-    if (!areaFeature || areaFeature.geometry.type !== 'Polygon') {
-      throw new Error('expected a polygon');
+  it('keeps every other ID as the text that was typed', () => {
+    for (const id of ['0600', 'A-12', '12a', '-5', '6.5', '1e3', '٦٠٠٠']) {
+      expect(areaIdValue(id)).toBe(id);
     }
-    areaFeature.geometry = {
-      type: 'MultiPolygon',
-      coordinates: [areaFeature.geometry.coordinates],
-    };
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('a single part must be written as a Polygon');
   });
 
-  it('catches a partCount that disagrees with the geometry', () => {
-    const collection = build([withParts(PARCEL, EAST_PARCEL)]);
-    const [areaFeature] = collection.features;
-    if (!areaFeature || areaFeature.properties.featureType !== 'area') {
-      throw new Error('expected an area feature');
-    }
-    areaFeature.properties.partCount = 1;
-
-    expect(validateFeatureCollection(collection).map((p) => p.path)).toContain(
-      'features[0].properties.partCount',
-    );
+  it('keeps a number too long for JSON to carry exactly as text', () => {
+    expect(areaIdValue('9007199254740993')).toBe('9007199254740993');
   });
+});
 
-  it('catches a broken ring inside a MultiPolygon', () => {
-    const collection = build([withParts(PARCEL, EAST_PARCEL)]);
-    const [areaFeature] = collection.features;
-    if (!areaFeature || areaFeature.geometry.type !== 'MultiPolygon') {
-      throw new Error('expected a MultiPolygon');
-    }
-    // Moves the closing position so it no longer repeats the first.
-    const ring = areaFeature.geometry.coordinates[1]?.[0];
-    ring?.splice(-1, 1, [32.871, 39.926]);
-
-    const problems = validateFeatureCollection(collection);
-    expect(problems).toContainEqual({
-      path: 'features[0].geometry.coordinates[1][0]',
-      message: 'the ring must repeat its first position at the end',
+describe('areas the format cannot hold', () => {
+  it('refuses an area without an ID', () => {
+    expect(buildAreaCollection(sampleArea({ externalId: null }))).toEqual({
+      ok: false,
+      blockers: ['noAreaId'],
+    });
+    expect(buildAreaCollection(sampleArea({ externalId: '   ' }))).toEqual({
+      ok: false,
+      blockers: ['noAreaId'],
     });
   });
 
-  it('catches a ring that does not repeat its first position', () => {
-    const collection = build();
-    const [areaFeature] = collection.features;
-    if (!areaFeature || areaFeature.geometry.type !== 'Polygon') {
-      throw new Error('expected a polygon');
-    }
-    areaFeature.geometry.coordinates[0]?.pop();
+  it('refuses an area with a part that has no side', () => {
+    const area = sampleArea();
+    const unsided: Area = {
+      ...area,
+      parts: area.parts.map((part, index) =>
+        index === 2 ? { ...part, side: null } : part,
+      ),
+    };
 
-    const problems = validateFeatureCollection(collection);
-    expect(problems.map((p) => p.message)).toContain(
-      'the ring must repeat its first position at the end',
-    );
+    expect(buildAreaCollection(unsided)).toEqual({
+      ok: false,
+      blockers: ['noSide'],
+    });
   });
 
-  it('catches a timestamp written without the +03:00 offset', () => {
-    const collection = build();
-    const [areaFeature] = collection.features;
-    if (!areaFeature || areaFeature.properties.featureType !== 'area') {
-      throw new Error('expected an area feature');
-    }
-    areaFeature.properties.startedAt = '2026-12-03T12:14:05Z';
+  it('names both reasons for an area measured before either was asked', () => {
+    const old = makeArea({ id: 'old' });
 
-    const problems = validateFeatureCollection(collection);
-    expect(problems.some((p) => p.path.endsWith('startedAt'))).toBe(true);
+    expect(buildAreaCollection(old)).toEqual({
+      ok: false,
+      blockers: ['noAreaId', 'noSide'],
+    });
   });
 
-  it('catches an areaCount that disagrees with the features', () => {
-    const collection = build();
-    collection.geosaha.areaCount = 7;
+  it('refuses an area with no part to outline', () => {
+    const area = areaOf([makePoint({ id: 'a' }), makePoint({ id: 'b' })]);
 
-    expect(validateFeatureCollection(collection).map((p) => p.path)).toContain(
-      'geosaha.areaCount',
-    );
+    expect(buildAreaCollection(area)).toEqual({
+      ok: false,
+      blockers: ['noShape'],
+    });
   });
 
-  it('catches an unedited point that carries an original position', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.properties.featureType !== 'point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.properties.originalLatitude = 39.9;
+  it('does not hold a sideless part against the area when it is left out anyway', () => {
+    const area = sampleArea();
+    const withStray: Area = {
+      ...area,
+      parts: [...area.parts, { id: 'stray', points: [], side: null }],
+    };
 
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('an unedited point must not carry an original position');
+    expect(buildAreaCollection(withStray).ok).toBe(true);
   });
+});
 
-  it('catches an edited point missing its original position', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.properties.featureType !== 'point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.properties.edited = true;
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('an edited point must carry its original position');
-  });
-
-  it('catches a coordinate out of range', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.geometry.type !== 'Point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.geometry.coordinates = [200, 39.9];
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('longitude out of range');
-  });
-
-  it('catches a wrong schema version', () => {
-    const collection = build();
-    collection.geosaha.schemaVersion = 1;
-
-    expect(validateFeatureCollection(collection).map((p) => p.path)).toContain(
-      'geosaha.schemaVersion',
-    );
-  });
-
-  it('catches a wrong collection type', () => {
-    const collection = build();
-    // Simulates a hand-edited or third-party file.
-    (collection as { type: string }).type = 'Feature';
-
-    expect(validateFeatureCollection(collection).map((p) => p.path)).toContain(
-      'type',
-    );
-  });
-
-  it('catches an exportedAt without the offset', () => {
-    const collection = build();
-    collection.geosaha.exportedAt = '2026-12-03T14:02:11Z';
-
-    expect(validateFeatureCollection(collection).map((p) => p.path)).toContain(
-      'geosaha.exportedAt',
-    );
-  });
-
-  it('catches a feature with a wrong type or a missing id', () => {
-    const collection = build();
+describe('validateAreaCollection', () => {
+  function withRing(ring: [number, number][]): AreaFeatureCollection {
+    const collection = collectionOf(sampleArea());
     const [first] = collection.features;
     if (!first) throw new Error('expected a feature');
-    (first as { type: string }).type = 'Geometry';
-    (first as { id: string }).id = '';
-
-    const paths = validateFeatureCollection(collection).map((p) => p.path);
-    expect(paths).toContain('features[0].type');
-    expect(paths).toContain('features[0].id');
-  });
-
-  it('catches a polygon reporting fewer than three points', () => {
-    const collection = build();
-    const [areaFeature] = collection.features;
-    if (!areaFeature || areaFeature.properties.featureType !== 'area') {
-      throw new Error('expected an area feature');
-    }
-    areaFeature.properties.pointCount = 2;
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('a polygon needs at least 3 points');
-  });
-
-  it('catches a ring with too few positions', () => {
-    const collection = build();
-    const [areaFeature] = collection.features;
-    if (!areaFeature || areaFeature.geometry.type !== 'Polygon') {
-      throw new Error('expected a polygon');
-    }
-    areaFeature.geometry.coordinates = [[[32.8, 39.9]]];
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('a linear ring needs at least 4 positions');
-  });
-
-  it('catches a seq below 1', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.properties.featureType !== 'point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.properties.seq = 0;
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('seq starts at 1');
-  });
-
-  it('catches a part below 1', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.properties.featureType !== 'point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.properties.part = 0;
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('part starts at 1');
-  });
-
-  it('catches a recordedAt without the offset', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.properties.featureType !== 'point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.properties.recordedAt = '2026-12-03T12:15:40Z';
-
-    expect(
-      validateFeatureCollection(collection).some((p) =>
-        p.path.endsWith('recordedAt'),
-      ),
-    ).toBe(true);
-  });
-
-  it('catches a latitude out of range', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.geometry.type !== 'Point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.geometry.coordinates = [32.8, 95];
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('latitude out of range');
-  });
-
-  it('catches a position that is not a number pair', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.geometry.type !== 'Point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.geometry.coordinates = ['32.8', 39.9] as unknown as [
-      number,
-      number,
-    ];
-
-    expect(
-      validateFeatureCollection(collection).map((p) => p.message),
-    ).toContain('must be [longitude, latitude]');
-  });
-
-  it('catches a coordinate carrying more than seven decimals', () => {
-    const collection = build();
-    const pointFeature = collection.features.find((f) => f.id === 'p2');
-    if (!pointFeature || pointFeature.geometry.type !== 'Point') {
-      throw new Error('expected a point feature');
-    }
-    pointFeature.geometry.coordinates = [32.8660123456, 39.9251012345];
-
-    expect(
-      validateFeatureCollection(collection).some((p) =>
-        p.message.includes('more than 7 decimals'),
-      ),
-    ).toBe(true);
-  });
-});
-
-describe('the walked track', () => {
-  const ORIGIN = { latitude: 39.925101, longitude: 32.866012 };
-  const STARTED_MS = Date.parse('2026-12-03T09:14:05.000Z');
-
-  /** A trail reading `east` metres along, `second` seconds into the walk. */
-  function reading(
-    east: number,
-    second: number,
-    segment = 0,
-    accuracyM: number | null = 3.456,
-  ): TrackPoint {
     return {
-      ...offsetByMeters(ORIGIN, east, 0),
-      accuracyM,
-      recordedAt: new Date(STARTED_MS + second * 1000).toISOString(),
-      segment,
+      ...collection,
+      features: [
+        { ...first, geometry: { type: 'Polygon', coordinates: [ring] } },
+      ],
     };
   }
 
-  const FREE = withPoints(PARCEL, { mode: 'free', trackPointCount: 4 });
-
-  function withTrack(area: Area, track: TrackPoint[]) {
-    return buildFeatureCollection(
-      [area],
-      EXPORTED_AT,
-      new Map([[area.id, track]]),
-    );
+  function messages(collection: AreaFeatureCollection): string[] {
+    return validateAreaCollection(collection).map((problem) => problem.message);
   }
 
-  function trackOf(collection: ReturnType<typeof build>) {
-    const feature = collection.features.find(isTrackFeature);
-    if (!feature) throw new Error('expected a track feature');
-    return feature;
-  }
+  const CCW: [number, number][] = [
+    [28.977, 41.00803],
+    [28.97755, 41.00803],
+    [28.97755, 41.008057],
+    [28.977, 41.00803],
+  ];
 
-  it('writes an unbroken walk as one LineString, right after its area', () => {
-    const track = [reading(0, 0), reading(2, 1), reading(4, 2), reading(6, 3, 0, null)];
-    const collection = withTrack(FREE, track);
-
-    expect(collection.features[1]?.properties.featureType).toBe('track');
-    const feature = trackOf(collection);
-    expect(feature.id).toBe(`${AREA.id}-track`);
-    expect(feature.geometry.type).toBe('LineString');
-    expect(feature.properties).toEqual({
-      featureType: 'track',
-      areaId: AREA.id,
-      areaName: 'Kuzey Otopark Alanı',
-      lineCount: 1,
-      pointCount: 4,
-      recordedAt: [
-        '2026-12-03T12:14:05+03:00',
-        '2026-12-03T12:14:06+03:00',
-        '2026-12-03T12:14:07+03:00',
-        '2026-12-03T12:14:08+03:00',
-      ],
-      accuracyM: [3.46, 3.46, 3.46, null],
-    });
-    expect(validateFeatureCollection(collection)).toEqual([]);
+  it('accepts the agreed sample', () => {
+    expect(validateAreaCollection(collectionOf(sampleArea()))).toEqual([]);
   });
 
-  it('starts a new line wherever the walk was interrupted', () => {
-    const track = [
-      reading(0, 0),
-      reading(2, 1),
-      reading(30, 60, 1),
-      reading(32, 61, 1),
-      reading(34, 62, 1),
-    ];
-    const feature = trackOf(withTrack(FREE, track));
-
-    expect(feature.geometry.type).toBe('MultiLineString');
-    if (feature.geometry.type !== 'MultiLineString') return;
-    expect(feature.geometry.coordinates.map((line) => line.length)).toEqual([2, 3]);
-    expect(feature.properties).toMatchObject({ lineCount: 2, pointCount: 5 });
-    expect(validateFeatureCollection(withTrack(FREE, track))).toEqual([]);
-  });
-
-  it('leaves out a lone reading that cannot be drawn as a line', () => {
-    const track = [reading(0, 0), reading(2, 1), reading(30, 60, 1)];
-    const feature = trackOf(withTrack(FREE, track));
-
-    expect(feature.geometry.type).toBe('LineString');
-    expect(feature.properties.pointCount).toBe(2);
-  });
-
-  it('writes no track for a quad area or a walk with nothing recorded', () => {
-    const track = [reading(0, 0), reading(2, 1)];
-    expect(withTrack(AREA, track).features.some(isTrackFeature)).toBe(false);
-    expect(build([FREE]).features.some(isTrackFeature)).toBe(false);
-  });
-
-  it('keeps the numbering of the points', () => {
-    const collection = withTrack(FREE, [reading(0, 0), reading(2, 1)]);
-    expect(pointProperties(collection).map((p) => [p.part, p.seq])).toEqual([
-      [1, 1],
-      [1, 2],
-      [1, 3],
-      [1, 4],
+  it('flags a clockwise ring', () => {
+    expect(messages(withRing([...CCW].reverse()))).toEqual([
+      'the ring must run counter-clockwise',
     ]);
   });
 
-  describe('validateFeatureCollection', () => {
-    function broken(change: (feature: ReturnType<typeof trackOf>) => void) {
-      const collection = withTrack(FREE, [
-        reading(0, 0),
-        reading(2, 1),
-        reading(30, 60, 1),
-        reading(32, 61, 1),
-      ]);
-      change(trackOf(collection));
-      return validateFeatureCollection(collection);
-    }
+  it('flags an open ring', () => {
+    expect(
+      messages(withRing([...CCW.slice(0, 3), [28.977, 41.008057]])),
+    ).toContain('the ring must repeat its first position at the end');
+  });
 
-    it('catches a position without its time', () => {
-      expect(
-        broken((feature) => {
-          feature.properties.recordedAt.pop();
-        }),
-      ).toContainEqual({
-        path: 'features[1].properties.recordedAt',
-        message: 'must match the number of positions',
-      });
-    });
+  it('flags a ring too short to be one', () => {
+    expect(messages(withRing(CCW.slice(0, 3)))).toEqual([
+      'a linear ring needs at least 4 positions',
+    ]);
+  });
 
-    it('catches a time without the offset', () => {
-      expect(
-        broken((feature) => {
-          feature.properties.recordedAt[0] = '2026-12-03T09:14:05Z';
-        }).map((problem) => problem.path),
-      ).toContain('features[1].properties.recordedAt[0]');
-    });
+  it('flags more than six decimals', () => {
+    const ring: [number, number][] = [
+      [28.9770001, 41.00803],
+      ...CCW.slice(1, 3),
+      [28.9770001, 41.00803],
+    ];
 
-    it('catches a single line written as a MultiLineString', () => {
-      const problems = broken((feature) => {
-        if (feature.geometry.type !== 'MultiLineString') return;
-        feature.geometry.coordinates.pop();
-      });
-      expect(problems.map((problem) => problem.message)).toContain(
-        'a single line must be written as a LineString',
-      );
-    });
+    expect(messages(withRing(ring))).toContain(
+      'longitude carries more than 6 decimals',
+    );
+  });
 
-    it('catches a line of a single position', () => {
-      const problems = broken((feature) => {
-        if (feature.geometry.type !== 'MultiLineString') return;
-        feature.geometry.coordinates[1]?.pop();
-      });
-      expect(problems).toContainEqual({
-        path: 'features[1].geometry.coordinates[1]',
-        message: 'a line needs at least 2 positions',
-      });
-    });
+  it('flags a position out of range', () => {
+    const ring: [number, number][] = [
+      [200, 41.00803],
+      ...CCW.slice(1, 3),
+      [200, 41.00803],
+    ];
 
-    it('catches a track that names no area in the file', () => {
-      const problems = broken((feature) => {
-        feature.properties.areaId = 'elsewhere';
-      });
-      expect(problems.map((problem) => problem.path)).toContain(
-        'features[1].properties.areaId',
-      );
-    });
+    expect(messages(withRing(ring))).toContain('longitude out of range');
+  });
+
+  it('flags a hole: the format carries outer rings only', () => {
+    const collection = withRing(CCW);
+    const [feature] = collection.features;
+    if (!feature) throw new Error('expected a feature');
+    feature.geometry.coordinates.push(CCW);
+
+    expect(messages(collection)).toContain('must hold the outer ring only');
+  });
+
+  it('flags a property other than the side', () => {
+    const collection = collectionOf(sampleArea());
+    const [feature] = collection.features;
+    if (!feature) throw new Error('expected a feature');
+    Object.assign(feature.properties, { accuracyM: 2 });
+
+    expect(messages(collection)).toContain(
+      'must be exactly { side: RL, L or R }',
+    );
+  });
+
+  it('flags an empty name, a bad ID and a file without polygons', () => {
+    const collection: AreaFeatureCollection = {
+      ...collectionOf(sampleArea()),
+      name: ' ',
+      areaId: '',
+      features: [],
+    };
+
+    expect(messages(collection)).toEqual([
+      'must not be empty',
+      'must be a whole number or a non-empty text',
+      'must hold at least one polygon',
+    ]);
   });
 });
 

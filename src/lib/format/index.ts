@@ -9,12 +9,11 @@ export {
   TURKEY_UTC_OFFSET_LABEL,
   formatDateLong,
   formatDateTime,
-  formatFileTimestamp,
   formatTime,
   toOffsetIso,
   toTurkeyParts,
 } from './date';
-export { areaFileName, collectionFileName, slugify } from './filename';
+export { areaGeoJsonFileName, slugify, uniqueFileName } from './filename';
 export {
   formatFileSize,
   formatNumber,

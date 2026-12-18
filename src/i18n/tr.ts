@@ -320,22 +320,32 @@ export const tr = {
     exportSelected: 'Dışa Aktar',
 
     summaryTitle: 'Dosya',
+    /** Several areas selected: one file each. */
+    summaryTitleMany: 'Dosyalar',
     summaryFileName: 'Dosya adı',
+    summaryFileCount: 'Dosya sayısı',
+    /** Polygons written: one per measured area of a region. */
     summaryAreas: 'Alan',
     summaryPoints: 'Nokta',
-    /** Readings of the walked tracks in the file. */
-    summaryTrackPoints: 'İz noktası',
     summarySize: 'Boyut',
 
     building: 'Dosya hazırlanıyor…',
     preview: 'Önizleme',
     previewTruncated: (shown: string, total: string) =>
-      `İlk ${shown} karakter gösteriliyor, dosyanın tamamı ${total} karakter. Kopyalama ve paylaşma dosyanın tamamını kullanır.`,
+      `İlk ${shown} karakter gösteriliyor, dosyanın tamamı ${total} karakter. Kopyalama, indirme ve paylaşma dosyanın tamamını kullanır.`,
 
+    download: 'İndir',
+    downloadMany: (count: number) => `${count} Dosyayı İndir`,
+    downloaded: (count: number) =>
+      count === 1 ? 'Dosya kaydedildi' : `${count} dosya kaydedildi`,
+    downloadFailed: 'Dosya kaydedilemedi. Lütfen yeniden deneyin.',
     share: 'Dosya Olarak Paylaş',
     shareTitle: 'GeoJSON dosyasını paylaş',
     copy: 'Panoya Kopyala',
     copied: 'GeoJSON panoya kopyalandı',
+    /** Several areas selected: sharing and copying take a single file. */
+    singleOnly:
+      'Paylaşma ve kopyalama tek alan için çalışır: alanı listeden açıp GeoJSON Dışa Aktar’a basın.',
 
     shareUnavailable:
       'Bu cihazda paylaşım penceresi açılamıyor. Panoya kopyalayıp bir uygulamaya yapıştırabilirsiniz.',
@@ -352,8 +362,20 @@ export const tr = {
       'Dosya yine de paylaşılabilir, ancak açmadan önce bu satırları kontrol edin.',
     problemsMore: (count: number) => `…ve ${count} sorun daha`,
 
-    hint:
-      'Dosya QGIS’te veya geojson.io’da açılır. QGIS katman seçmenizi isterse hepsini seçin: alanlar, yürünen iz ve noktalar ayrı katmanlardadır.',
+    skippedTitle: (count: number) =>
+      count === 1
+        ? 'Dosyaya yazılamayan alan'
+        : `Dosyaya yazılamayan ${count} alan`,
+    skippedBody:
+      'Yeni biçimde her dosyada alan ID’si ve her alanın tarafı bulunur. Uygulama bunları sormaya başlamadan önce ölçülen alanlar dosyaya yazılamaz.',
+    skippedReason: {
+      noAreaId: 'alan ID’si yok',
+      noSide: 'tarafı seçilmemiş',
+      noShape: 'dosyaya yazılacak şekli yok',
+    },
+    skippedMore: (count: number) => `…ve ${count} alan daha`,
+
+    hint: 'Dosya QGIS’te veya geojson.io’da açılır.',
   },
 
   editInfo: {

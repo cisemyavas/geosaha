@@ -7,12 +7,11 @@ import {
 import {
   formatDateLong,
   formatDateTime,
-  formatFileTimestamp,
   formatTime,
   toOffsetIso,
   toTurkeyParts,
 } from '../date';
-import { areaFileName, collectionFileName, slugify } from '../filename';
+import { areaGeoJsonFileName, slugify, uniqueFileName } from '../filename';
 import {
   formatFileSize,
   formatNumber,
@@ -157,11 +156,6 @@ describe('dates at the Türkiye offset', () => {
 
   it('reports an unparseable stamp for the other formatters too', () => {
     expect(formatDateTime('not a date')).toBe('—');
-    expect(formatFileTimestamp('not a date')).toBe('00000000-0000');
-  });
-
-  it('builds the compact file stamp', () => {
-    expect(formatFileTimestamp(UTC)).toBe('20261203-1214');
   });
 
   it('reports an unparseable stamp instead of guessing', () => {
@@ -183,21 +177,50 @@ describe('file names', () => {
     expect(slugify('  A -- B / C  ')).toBe('a-b-c');
   });
 
-  it('builds a single-area file name', () => {
-    expect(areaFileName('Kuzey Otopark Alanı', '2026-12-03T09:23:00.000Z')).toBe(
-      'kuzey-otopark-alani_20261203-1223.geojson',
+  it('names an area file after its ID and its name, with no time stamp', () => {
+    expect(areaGeoJsonFileName('6000', 'Örnek Cadde')).toBe(
+      '6000_ornek-cadde.geojson',
+    );
+    expect(areaGeoJsonFileName('KO-6000', 'Kuzey Otopark Alanı')).toBe(
+      'ko-6000_kuzey-otopark-alani.geojson',
     );
   });
 
-  it('falls back to a generic slug for an unnameable area', () => {
-    expect(areaFileName('???', '2026-12-03T09:23:00.000Z')).toBe(
-      'alan_20261203-1223.geojson',
+  it('falls back to a generic name for an unnameable area', () => {
+    expect(areaGeoJsonFileName('6000', '???')).toBe('6000_alan.geojson');
+  });
+
+  it('leaves out an ID with nothing a file name can carry', () => {
+    expect(areaGeoJsonFileName('***', 'Örnek Cadde')).toBe(
+      'ornek-cadde.geojson',
     );
   });
 
-  it('builds a collection file name', () => {
-    expect(collectionFileName(5, '2026-12-03T11:00:00.000Z')).toBe(
-      'geosaha_5-alan_20261203-1400.geojson',
+  it('keeps a free name as it is', () => {
+    const taken = new Set(['başka.geojson']);
+    expect(uniqueFileName('6000_ornek-cadde.geojson', taken)).toBe(
+      '6000_ornek-cadde.geojson',
     );
+  });
+
+  it('numbers a taken name the way Android numbers a copy', () => {
+    const taken = new Set([
+      '6000_ornek-cadde.geojson',
+      '6000_ornek-cadde (1).geojson',
+    ]);
+    expect(uniqueFileName('6000_ornek-cadde.geojson', taken)).toBe(
+      '6000_ornek-cadde (2).geojson',
+    );
+  });
+
+  it('treats names that differ only in case as taken', () => {
+    const taken = new Set(['ko-6000_alan.geojson']);
+    expect(uniqueFileName('KO-6000_alan.geojson', taken)).toBe(
+      'KO-6000_alan (1).geojson',
+    );
+  });
+
+  it('numbers a name without an extension at its end', () => {
+    expect(uniqueFileName('notlar', new Set(['notlar']))).toBe('notlar (1)');
   });
 });

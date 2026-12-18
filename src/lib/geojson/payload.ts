@@ -1,34 +1,39 @@
-import { areaFileName, collectionFileName } from '@/lib/format/filename';
+import { areaGeoJsonFileName } from '@/lib/format/filename';
 import type { Area } from '@/types/domain';
 
-import {
-  buildFeatureCollection,
-  serializeFeatureCollection,
-  type TrackMap,
-} from './export';
-import {
-  isAreaFeature,
-  isPointFeature,
-  isTrackFeature,
-  type GeoSahaFeatureCollection,
-} from './types';
-import { validateFeatureCollection, type GeoJsonProblem } from './validate';
+import { buildAreaCollection, serializeAreaCollection } from './export';
+import type { ExportBlocker } from './types';
+import { validateAreaCollection, type GeoJsonProblem } from './validate';
 
-export type ExportPayload = {
-  /** `kuzey-otopark-alani_20261203-1223.geojson` or `geosaha_5-alan_…`. */
+/** The file of one saved area, ready to preview, copy, download or share. */
+export type ExportFile = {
+  /** The area's internal id. */
+  id: string;
+  /** `6000_ornek-cadde.geojson`. */
   fileName: string;
-  /** The whole file, pretty-printed. */
+  /** The whole file. */
   text: string;
-  /** Areas actually written. An area that cannot form a ring is skipped. */
-  areaCount: number;
-  /** Point features written across every area: the polygon vertices. */
-  pointCount: number;
-  /** Positions of the walked tracks written across every area. */
-  trackPointCount: number;
+  /** Polygons written: one per measured part. */
+  polygonCount: number;
+  /** Corners across those polygons, each ring's closing repeat not counted. */
+  cornerCount: number;
   /** Size of the file on disk, in bytes. */
   byteLength: number;
   /** Non-empty means the writer produced something off-spec. */
   problems: GeoJsonProblem[];
+};
+
+/** An area left out of the export, with why. */
+export type SkippedArea = {
+  id: string;
+  name: string;
+  blockers: ExportBlocker[];
+};
+
+export type ExportPayload = {
+  /** One per area that could be written, in the order the areas came in. */
+  files: ExportFile[];
+  skipped: SkippedArea[];
 };
 
 /**
@@ -54,80 +59,40 @@ export function utf8ByteLength(text: string): number {
 }
 
 /**
- * Free-mode areas that recorded a walk but reach the file without it, for
- * instance because its storage key could not be read.
+ * One file per area, in the agreed format. An area measured together as
+ * several parts is one file with a polygon per part; areas saved apart are
+ * files apart.
+ *
+ * Each file is run through the validator: a file that would open wrong in
+ * QGIS is better flagged on the phone than discovered back at the desk.
  */
-function missingTracks(
-  areas: readonly Area[],
-  collection: GeoSahaFeatureCollection,
-): GeoJsonProblem[] {
-  const withTrack = new Set(
-    collection.features.flatMap((feature) =>
-      isTrackFeature(feature) ? [feature.properties.areaId] : [],
-    ),
-  );
-  const recorded = new Set(
-    areas
-      .filter((area) => area.mode === 'free' && area.trackPointCount > 0)
-      .map((area) => area.id),
-  );
+export function buildExportPayload(areas: readonly Area[]): ExportPayload {
+  const files: ExportFile[] = [];
+  const skipped: SkippedArea[] = [];
 
-  const problems: GeoJsonProblem[] = [];
-  collection.features.forEach((feature, index) => {
-    if (
-      isAreaFeature(feature) &&
-      recorded.has(feature.id) &&
-      !withTrack.has(feature.id)
-    ) {
-      problems.push({
-        path: `features[${index}]`,
-        message: 'the walked track of this area is missing from the file',
-      });
+  for (const area of areas) {
+    const build = buildAreaCollection(area);
+    if (!build.ok) {
+      skipped.push({ id: area.id, name: area.name, blockers: build.blockers });
+      continue;
     }
-  });
-  return problems;
-}
 
-/**
- * Everything needed to preview, copy and write one export file.
- *
- * A single area is named after itself and stamped with the moment it was
- * finished, so re-exporting the same area tomorrow produces the same file
- * name. A multi-area file is stamped with the export time instead, because
- * there is no single measurement it belongs to.
- *
- * The result is run through the validator: a file that would open wrong in
- * QGIS is better flagged on the phone than discovered back at the desk. So is a
- * walked track that could not be read.
- */
-export function buildExportPayload(
-  areas: readonly Area[],
-  nowIsoUtc: string,
-  tracks?: TrackMap,
-): ExportPayload {
-  const collection = buildFeatureCollection(areas, nowIsoUtc, tracks);
-  const text = serializeFeatureCollection(collection);
+    const { collection } = build;
+    const text = serializeAreaCollection(collection);
+    files.push({
+      id: area.id,
+      fileName: areaGeoJsonFileName(String(collection.areaId), area.name),
+      text,
+      polygonCount: collection.features.length,
+      cornerCount: collection.features.reduce(
+        (total, feature) =>
+          total + Math.max(0, (feature.geometry.coordinates[0]?.length ?? 0) - 1),
+        0,
+      ),
+      byteLength: utf8ByteLength(text),
+      problems: validateAreaCollection(collection),
+    });
+  }
 
-  const areaCount = collection.geosaha.areaCount;
-  const single = areas.length === 1 ? areas[0] : undefined;
-
-  const fileName =
-    single && areaCount === 1
-      ? areaFileName(single.name, single.finishedAt)
-      : collectionFileName(areaCount, nowIsoUtc);
-
-  return {
-    fileName,
-    text,
-    areaCount,
-    pointCount: collection.features.filter(isPointFeature).length,
-    trackPointCount: collection.features
-      .filter(isTrackFeature)
-      .reduce((total, feature) => total + feature.properties.pointCount, 0),
-    byteLength: utf8ByteLength(text),
-    problems: [
-      ...validateFeatureCollection(collection),
-      ...missingTracks(areas, collection),
-    ],
-  };
+  return { files, skipped };
 }

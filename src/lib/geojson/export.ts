@@ -1,221 +1,164 @@
 import { booleanClockwise } from '@turf/boolean-clockwise';
 
-import { toClosedRing, toPosition, type Position } from '@/lib/geo/coordinates';
-import { allPoints, medianAccuracyM } from '@/lib/geo/measure';
-import { toOffsetIso } from '@/lib/format/date';
-import { tr } from '@/i18n/tr';
-import type { Area, AreaPart, Point, TrackPoint } from '@/types/domain';
+import { toClosedRing, type LatLng, type Position } from '@/lib/geo/coordinates';
+import type { Area, Side } from '@/types/domain';
 
-import {
-  GEOSAHA_SCHEMA_VERSION,
-  type AreaFeature,
-  type AreaGeometry,
-  type GeoSahaFeature,
-  type GeoSahaFeatureCollection,
-  type PointFeature,
-  type TrackFeature,
+import type {
+  AreaFeatureCollection,
+  AreaIdValue,
+  ExportBlocker,
+  SideFeature,
 } from './types';
 
-/** Walked tracks by area id, as read from each area's own storage key. */
-export type TrackMap = ReadonlyMap<string, readonly TrackPoint[]>;
+/** Decimals of every coordinate in the file, as in the agreed sample: about 10 cm. */
+export const FILE_COORDINATE_DECIMALS = 6;
 
-const NO_TRACKS: TrackMap = new Map();
+const SCALE = 10 ** FILE_COORDINATE_DECIMALS;
+
+/** Rounds to the file's precision. */
+export function roundFileCoordinate(value: number): number {
+  // Adding zero turns -0 into 0, which reads back from the file as 0.
+  return Math.round(value * SCALE) / SCALE + 0;
+}
+
+function toFilePosition(point: LatLng): Position {
+  return [
+    roundFileCoordinate(point.longitude),
+    roundFileCoordinate(point.latitude),
+  ];
+}
 
 /**
- * RFC 7946 wants exterior rings counter-clockwise. Readers such as QGIS cope
- * either way, but writing it correctly keeps the file standards-clean.
+ * RFC 7946 wants exterior rings counter-clockwise, and the agreed sample has
+ * them so. Reversing keeps the first position first.
  */
 export function toCounterClockwiseRing(ring: readonly Position[]): Position[] {
   if (ring.length < 4) return [...ring];
   return booleanClockwise([...ring]) ? [...ring].reverse() : [...ring];
 }
 
-/** A part that can be written, with its ring already closed and oriented. */
-type WritablePart = { part: AreaPart; ring: Position[] };
+/** Digits alone, without a leading zero: what a JSON number carries unchanged. */
+const WHOLE_NUMBER = /^(?:0|[1-9][0-9]*)$/;
 
-/** Parts that cannot form a ring are left out rather than written broken. */
-function writableParts(area: Area): WritablePart[] {
-  return area.parts
-    .map((part) => ({
-      part,
-      ring: toCounterClockwiseRing(toClosedRing(part.points)),
-    }))
-    .filter((entry) => entry.ring.length > 0);
+/** The ID as the file writes it: see {@link AreaIdValue}. */
+export function areaIdValue(externalId: string): AreaIdValue {
+  const id = externalId.trim();
+  return WHOLE_NUMBER.test(id) && Number.isSafeInteger(Number(id))
+    ? Number(id)
+    : id;
 }
 
-function areaGeometry(parts: readonly WritablePart[]): AreaGeometry {
-  const [only] = parts;
-  return parts.length === 1 && only
-    ? { type: 'Polygon', coordinates: [only.ring] }
-    : { type: 'MultiPolygon', coordinates: parts.map(({ ring }) => [ring]) };
-}
+export type AreaBuild =
+  | { ok: true; collection: AreaFeatureCollection }
+  | { ok: false; blockers: ExportBlocker[] };
 
-function buildAreaFeature(
-  area: Area,
-  parts: readonly WritablePart[],
-): AreaFeature {
-  const points = allPoints({ parts: parts.map(({ part }) => part) });
-  const avgAccuracyM = medianAccuracyM(points);
-
+function sideFeature(side: Side, ring: Position[]): SideFeature {
   return {
     type: 'Feature',
-    id: area.id,
-    geometry: areaGeometry(parts),
-    properties: {
-      featureType: 'area',
-      name: area.name,
-      mode: area.mode,
-      modeLabel: tr.mode[area.mode],
-      partCount: parts.length,
-      pointCount: points.length,
-      avgAccuracyM: avgAccuracyM === null ? null : round(avgAccuracyM, 2),
-      startedAt: toOffsetIso(area.startedAt),
-      finishedAt: toOffsetIso(area.finishedAt),
-      durationSec: area.activeDurationSec,
-    },
-  };
-}
-
-function buildPointFeature(
-  area: Area,
-  point: Point,
-  part: number,
-  seq: number,
-): PointFeature {
-  return {
-    type: 'Feature',
-    id: point.id,
-    geometry: { type: 'Point', coordinates: toPosition(point) },
-    properties: {
-      featureType: 'point',
-      areaId: area.id,
-      areaName: area.name,
-      part,
-      seq,
-      role: point.role,
-      roleLabel: tr.pointRole[point.role],
-      recordedAt: toOffsetIso(point.capturedAt),
-      accuracyM: point.accuracyM === null ? null : round(point.accuracyM, 2),
-      sampleCount: point.sampleCount,
-      edited: point.edited,
-      originalLatitude: point.originalLatitude,
-      originalLongitude: point.originalLongitude,
-    },
+    properties: { side },
+    geometry: { type: 'Polygon', coordinates: [ring] },
   };
 }
 
 /**
- * The track split where it was interrupted: every pause and every trip out
- * of the app starts a new segment. A stretch of a single reading cannot be
- * drawn as a line and is left out.
- */
-function trackStretches(track: readonly TrackPoint[]): TrackPoint[][] {
-  const stretches: TrackPoint[][] = [];
-  for (const reading of track) {
-    const current = stretches.at(-1);
-    if (current && current[0]?.segment === reading.segment) {
-      current.push(reading);
-    } else {
-      stretches.push([reading]);
-    }
-  }
-  return stretches.filter((stretch) => stretch.length >= 2);
-}
-
-/**
- * The whole walked track of a free-mode area, every recorded reading in the
- * order it was taken. Null when nothing drawable was recorded.
- */
-function buildTrackFeature(
-  area: Area,
-  track: readonly TrackPoint[],
-): TrackFeature | null {
-  const stretches = trackStretches(track);
-  const [only] = stretches;
-  if (!only) return null;
-
-  const readings = stretches.flat();
-  return {
-    type: 'Feature',
-    id: `${area.id}-track`,
-    geometry:
-      stretches.length === 1
-        ? { type: 'LineString', coordinates: only.map(toPosition) }
-        : {
-            type: 'MultiLineString',
-            coordinates: stretches.map((stretch) => stretch.map(toPosition)),
-          },
-    properties: {
-      featureType: 'track',
-      areaId: area.id,
-      areaName: area.name,
-      lineCount: stretches.length,
-      pointCount: readings.length,
-      recordedAt: readings.map((reading) => toOffsetIso(reading.recordedAt)),
-      accuracyM: readings.map((reading) =>
-        reading.accuracyM === null ? null : round(reading.accuracyM, 2),
-      ),
-    },
-  };
-}
-
-/**
- * Builds the export: one area feature per record — a Polygon, or a
- * MultiPolygon for a region of several parts — then the walked track of a
- * free-mode area, then one Point per vertex. Points carry their `part` and
- * their `seq` within it, both starting at 1.
+ * Builds the file of one saved area: one Polygon per part, in the order they
+ * were measured, each with the side picked for it. Each ring starts at the
+ * part's first corner, is closed, and runs counter-clockwise.
  *
- * Only saved areas go in, never drafts. Areas and parts that cannot form a
- * ring are skipped rather than emitted broken. Area, perimeter and walked
- * length are not written: GIS tools compute them from the geometry.
+ * A part too small to outline is left out rather than written broken. An
+ * area without an ID, or with a part that has no side, cannot be written in
+ * this format at all: it was measured before the app asked for them.
  */
-export function buildFeatureCollection(
-  areas: readonly Area[],
-  exportedAtIsoUtc: string = new Date().toISOString(),
-  tracks: TrackMap = NO_TRACKS,
-): GeoSahaFeatureCollection {
-  const features: GeoSahaFeature[] = [];
-  let areaCount = 0;
+export function buildAreaCollection(area: Area): AreaBuild {
+  const areaId = area.externalId?.trim() ?? '';
+  const outlined = area.parts
+    .map((part) => ({
+      side: part.side,
+      ring: toCounterClockwiseRing(toClosedRing(part.points, toFilePosition)),
+    }))
+    .filter(({ ring }) => ring.length > 0);
+  const features = outlined.flatMap(({ side, ring }) =>
+    side === null ? [] : [sideFeature(side, ring)],
+  );
 
-  for (const area of areas) {
-    const parts = writableParts(area);
-    if (parts.length === 0) continue;
-
-    areaCount += 1;
-    features.push(buildAreaFeature(area, parts));
-
-    const track = area.mode === 'free' ? tracks.get(area.id) : undefined;
-    const trackFeature = track ? buildTrackFeature(area, track) : null;
-    if (trackFeature) features.push(trackFeature);
-
-    parts.forEach(({ part }, partIndex) => {
-      part.points.forEach((point, pointIndex) => {
-        features.push(
-          buildPointFeature(area, point, partIndex + 1, pointIndex + 1),
-        );
-      });
-    });
-  }
+  const blockers: ExportBlocker[] = [];
+  if (areaId === '') blockers.push('noAreaId');
+  if (features.length < outlined.length) blockers.push('noSide');
+  if (outlined.length === 0) blockers.push('noShape');
+  if (blockers.length > 0) return { ok: false, blockers };
 
   return {
-    type: 'FeatureCollection',
-    geosaha: {
-      schemaVersion: GEOSAHA_SCHEMA_VERSION,
-      exportedAt: toOffsetIso(exportedAtIsoUtc) ?? exportedAtIsoUtc,
-      areaCount,
+    ok: true,
+    collection: {
+      type: 'FeatureCollection',
+      name: area.name,
+      areaId: areaIdValue(areaId),
+      features,
     },
-    features,
   };
 }
 
-/** Pretty-printed, because the file is read by people as well as by QGIS. */
-export function serializeFeatureCollection(
-  collection: GeoSahaFeatureCollection,
-): string {
-  return JSON.stringify(collection, null, 2);
+/** Six decimals even when they end in zeros: `28.977000`, as in the sample. */
+function formatFileCoordinate(value: number): string {
+  return roundFileCoordinate(value).toFixed(FILE_COORDINATE_DECIMALS);
 }
 
-function round(value: number, decimals: number): number {
-  const factor = 10 ** decimals;
-  return Math.round(value * factor) / factor;
+/** Puts `depth` two-space steps in front of every line. */
+function indented(lines: readonly string[], depth: number): string[] {
+  const indent = '  '.repeat(depth);
+  return lines.map((line) => indent + line);
+}
+
+/** Joins blocks of lines into one list, a comma after every block but the last. */
+function commaSeparated(blocks: readonly string[][]): string[] {
+  return blocks.flatMap((lines, index) =>
+    index === blocks.length - 1
+      ? lines
+      : [...lines.slice(0, -1), `${lines.at(-1) ?? ''},`],
+  );
+}
+
+function ringLines(ring: readonly Position[]): string[] {
+  const positions = ring.map(([longitude, latitude]) => [
+    `[${formatFileCoordinate(longitude)}, ${formatFileCoordinate(latitude)}]`,
+  ]);
+  return ['[', ...indented(commaSeparated(positions), 1), ']'];
+}
+
+function featureLines(feature: SideFeature): string[] {
+  return [
+    '{',
+    '  "type": "Feature",',
+    '  "properties": {',
+    `    "side": ${JSON.stringify(feature.properties.side)}`,
+    '  },',
+    '  "geometry": {',
+    '    "type": "Polygon",',
+    '    "coordinates": [',
+    ...indented(commaSeparated(feature.geometry.coordinates.map(ringLines)), 3),
+    '    ]',
+    '  }',
+    '}',
+  ];
+}
+
+/**
+ * Writes the file laid out exactly as the agreed sample: two-space indents,
+ * one `[longitude, latitude]` pair per line, six decimals per coordinate.
+ * JSON.stringify cannot do the last two: it spreads each pair over four
+ * lines and prints 28.977000 as 28.977.
+ */
+export function serializeAreaCollection(
+  collection: AreaFeatureCollection,
+): string {
+  return [
+    '{',
+    '  "type": "FeatureCollection",',
+    `  "name": ${JSON.stringify(collection.name)},`,
+    `  "areaId": ${JSON.stringify(collection.areaId)},`,
+    '  "features": [',
+    ...indented(commaSeparated(collection.features.map(featureLines)), 2),
+    '  ]',
+    '}',
+  ].join('\n');
 }

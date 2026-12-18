@@ -1,5 +1,3 @@
-import { formatFileTimestamp } from './date';
-
 /** Turkish letters have no ASCII equivalent in `normalize`, so map them. */
 const TURKISH_MAP: Record<string, string> = {
   ç: 'c',
@@ -33,13 +31,34 @@ export function slugify(text: string): string {
     .slice(0, 60);
 }
 
-/** Single area: `kuzey-otopark-alani_20261203-1223.geojson`. */
-export function areaFileName(areaName: string, isoUtc: string): string {
-  const slug = slugify(areaName) || 'alan';
-  return `${slug}_${formatFileTimestamp(isoUtc)}.geojson`;
+/**
+ * One area's file: its ID, then its name, `6000_ornek-cadde.geojson`. No
+ * time stamp, so the same area exported again gets the same name.
+ */
+export function areaGeoJsonFileName(areaId: string, areaName: string): string {
+  const parts = [slugify(areaId), slugify(areaName) || 'alan'].filter(
+    (part) => part !== '',
+  );
+  return `${parts.join('_')}.geojson`;
 }
 
-/** Several areas: `geosaha_5-alan_20261203-1400.geojson`. */
-export function collectionFileName(areaCount: number, isoUtc: string): string {
-  return `geosaha_${areaCount}-alan_${formatFileTimestamp(isoUtc)}.geojson`;
+/**
+ * `fileName`, or else the first `name (n).ext` not in `taken`, numbered the
+ * way Android numbers a copy. `taken` holds lower-cased names, because phone
+ * storage does not tell `A.geojson` from `a.geojson`.
+ */
+export function uniqueFileName(
+  fileName: string,
+  taken: ReadonlySet<string>,
+): string {
+  if (!taken.has(fileName.toLowerCase())) return fileName;
+
+  const dot = fileName.lastIndexOf('.');
+  const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+  const extension = dot > 0 ? fileName.slice(dot) : '';
+
+  for (let copy = 1; ; copy += 1) {
+    const candidate = `${base} (${copy})${extension}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
 }
