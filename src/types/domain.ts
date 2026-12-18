@@ -70,6 +70,12 @@ export type AreaPart = {
  */
 export type Area = {
   id: string;
+  /**
+   * The ID the surveyor typed in, such as "6000". Kept apart from `id`, which
+   * the app generates for routes and storage keys. Null for areas saved before
+   * the ID was asked for.
+   */
+  externalId: string | null;
   name: string;
   mode: MeasureMode;
   parts: AreaPart[];
@@ -93,6 +99,8 @@ export type DraftPhase = 'ready' | 'measuring' | 'paused' | 'review';
  */
 export type Draft = {
   id: string;
+  /** The surveyor's ID for the area; see `Area.externalId`. */
+  externalId: string | null;
   name: string;
   mode: MeasureMode;
   phase: DraftPhase;

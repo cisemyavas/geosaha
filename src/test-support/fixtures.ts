@@ -44,6 +44,7 @@ export function squarePoints(
 export function makeArea(overrides: Partial<Area> & Pick<Area, 'id'>): Area {
   const timestamp = '2026-12-03T09:23:05.000Z';
   return {
+    externalId: null,
     name: overrides.id,
     mode: 'quad',
     parts: [{ id: `${overrides.id}-1`, points: squarePoints(10, `${overrides.id}-p`) }],

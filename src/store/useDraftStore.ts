@@ -13,19 +13,26 @@ import type {
 
 import { movePointTo } from './useAreasStore';
 import { STORAGE_KEYS } from './keys';
-import { backUpOnce, migrateDraftFromV1 } from './migrations';
+import {
+  backUpOnce,
+  migrateDraftFromV1,
+  migrateDraftFromV2,
+} from './migrations';
 import { partId } from './parts';
 import { createThrottledStorage, TRACK_WRITE_INTERVAL_MS } from './storage';
 
 const draftStorage = createThrottledStorage(TRACK_WRITE_INTERVAL_MS);
 
-/** Version 2 has a name instead of the old form's fields, and parts. */
-const DRAFT_VERSION = 2;
+/**
+ * Version 2 has a name instead of the old form's fields, and parts; version 3
+ * adds the surveyor's area ID.
+ */
+const DRAFT_VERSION = 3;
 
 type DraftState = {
   draft: Draft | null;
 
-  createDraft: (name: string, mode: MeasureMode) => void;
+  createDraft: (name: string, externalId: string, mode: MeasureMode) => void;
   beginMeasuring: () => void;
   setPhase: (phase: DraftPhase) => void;
   pause: () => void;
@@ -91,6 +98,7 @@ export function areaFromDraft(draft: Draft, finishedAt: string): Area {
 
   return {
     id: draft.id,
+    externalId: draft.externalId,
     name: draft.name,
     mode: draft.mode,
     parts,
@@ -117,11 +125,12 @@ export const useDraftStore = create<DraftState>()(
       return {
         draft: null,
 
-        createDraft: (name, mode) => {
+        createDraft: (name, externalId, mode) => {
           const timestamp = nowIso();
           set({
             draft: {
               id: createId(),
+              externalId,
               name,
               mode,
               phase: 'ready',
@@ -256,6 +265,8 @@ export const useDraftStore = create<DraftState>()(
       partialize: (state): PersistedDraft => ({ draft: state.draft }),
       migrate: async (persisted, version): Promise<PersistedDraft> => {
         if (version >= DRAFT_VERSION) return persisted as PersistedDraft;
+        // Only adds a field, so there is nothing to back up.
+        if (version >= 2) return migrateDraftFromV2(persisted);
         await backUpOnce(STORAGE_KEYS.draftBackupV1, persisted, version);
         return migrateDraftFromV1(persisted);
       },

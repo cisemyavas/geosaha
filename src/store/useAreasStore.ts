@@ -4,12 +4,19 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Area, Point } from '@/types/domain';
 
 import { STORAGE_KEYS } from './keys';
-import { backUpOnce, migrateAreasFromV1 } from './migrations';
+import {
+  backUpOnce,
+  migrateAreasFromV1,
+  migrateAreasFromV2,
+} from './migrations';
 import { immediateStorage } from './storage';
 import { removeTracks } from './trackStorage';
 
-/** Version 2 holds parts and no stored totals; see `migrations.ts`. */
-const AREAS_VERSION = 2;
+/**
+ * Version 2 holds parts and no stored totals; version 3 adds the surveyor's
+ * area ID. See `migrations.ts`.
+ */
+const AREAS_VERSION = 3;
 
 type AreasState = {
   areas: Area[];
@@ -78,6 +85,8 @@ export const useAreasStore = create<AreasState>()(
       partialize: (state): PersistedAreas => ({ areas: state.areas }),
       migrate: async (persisted, version): Promise<PersistedAreas> => {
         if (version >= AREAS_VERSION) return persisted as PersistedAreas;
+        // Only adds a field, so there is nothing to back up.
+        if (version >= 2) return migrateAreasFromV2(persisted);
         await backUpOnce(STORAGE_KEYS.areasBackupV1, persisted, version);
         return migrateAreasFromV1(persisted);
       },

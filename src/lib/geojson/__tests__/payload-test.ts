@@ -23,6 +23,7 @@ function point(id: string, latitude: number, longitude: number): Point {
 
 function area(overrides: Partial<Area> & { id: string }): Area {
   return {
+    externalId: null,
     name: 'Kuzey Otopark Alanı',
     mode: 'quad',
     parts: [

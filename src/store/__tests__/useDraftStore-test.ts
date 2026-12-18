@@ -35,6 +35,8 @@ const kv = (
 ).default;
 
 const NAME = 'Kuzey Otopark Alanı';
+/** Typed by the surveyor; letters are allowed. */
+const AREA_ID = 'KO-6000';
 
 function addTrackPoint(latitude: number, recordedAt = '2026-12-03T09:15:00.000Z') {
   useDraftStore.getState().addTrackPoint({
@@ -65,10 +67,13 @@ describe('useDraftStore', () => {
   });
 
   it('starts a named draft in the ready phase with no start time or parts', () => {
-    useDraftStore.getState().createDraft(NAME, 'quad');
+    useDraftStore.getState().createDraft(NAME, AREA_ID, 'quad');
 
     const draft = currentDraft();
     expect(draft.name).toBe(NAME);
+    expect(draft.externalId).toBe(AREA_ID);
+    // The surveyor's ID never replaces the generated one used in routes.
+    expect(draft.id).not.toBe(AREA_ID);
     expect(draft.phase).toBe('ready');
     expect(draft.startedAt).toBeNull();
     expect(draft.parts).toEqual([]);
@@ -78,7 +83,7 @@ describe('useDraftStore', () => {
 
   it('keeps a point id and records the captured position when moved', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.addPoint(makePoint({ id: 'p1' }));
 
     useDraftStore.getState().movePoint('p1', 39.93, 32.87);
@@ -93,7 +98,7 @@ describe('useDraftStore', () => {
 
   it('keeps the first captured position across repeated moves', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.addPoint(makePoint({ id: 'p1' }));
 
     useDraftStore.getState().movePoint('p1', 39.93, 32.87);
@@ -106,7 +111,7 @@ describe('useDraftStore', () => {
 
   it('refines a point in place without calling it a correction', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'free');
+    store.createDraft(NAME, AREA_ID, 'free');
     store.addPoint(makePoint({ id: 's1', role: 'start' }));
     store.addPoint(makePoint({ id: 'c1', sampleCount: 3 }));
 
@@ -123,7 +128,7 @@ describe('useDraftStore', () => {
 
   it('tags track points with the current segment and bumps it on resume', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'free');
+    store.createDraft(NAME, AREA_ID, 'free');
     store.beginMeasuring();
 
     addTrackPoint(39.9251);
@@ -153,7 +158,7 @@ describe('regions', () => {
 
   it('keeps a finished area and starts the next one on Alan Ekle', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
     measureArea(squarePoints(30, 'a'));
 
@@ -169,7 +174,7 @@ describe('regions', () => {
 
   it('writes the finished area to the phone at once', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
     measureArea(squarePoints(30, 'a'));
     kv.setItem.mockClear();
@@ -181,7 +186,7 @@ describe('regions', () => {
 
   it('adds nothing when there is no area to keep', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
 
     useDraftStore.getState().startNextPart();
@@ -191,7 +196,7 @@ describe('regions', () => {
 
   it('goes back to the last area while the next one is empty', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
     measureArea(squarePoints(30, 'a'));
     useDraftStore.getState().startNextPart();
@@ -206,7 +211,7 @@ describe('regions', () => {
 
   it('never drops corners of the new area to go back', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
     measureArea(squarePoints(30, 'a'));
     useDraftStore.getState().startNextPart();
@@ -220,7 +225,7 @@ describe('regions', () => {
 
   it('saves two car parks as one record that exports as one MultiPolygon', async () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
     measureArea(squarePoints(30, 'a'));
     useDraftStore.getState().startNextPart();
@@ -281,7 +286,7 @@ describe('a free walk', () => {
 
   it('puts every reading of the walk in the file, pause included', async () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'free');
+    store.createDraft(NAME, AREA_ID, 'free');
     store.addPoint(
       makePoint({ id: 's1', role: 'start', capturedAt: new Date(STARTED_MS).toISOString() }),
     );
@@ -341,7 +346,7 @@ describe('areaFromDraft', () => {
 
   it('puts the measured points in a single part', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.addPoint(makePoint({ id: 'p1' }));
     store.addPoint(makePoint({ id: 'p2' }));
 
@@ -355,8 +360,16 @@ describe('areaFromDraft', () => {
     expect(area.finishedAt).toBe('2026-12-03T09:23:05.000Z');
   });
 
+  it('keeps the surveyor’s area ID', () => {
+    useDraftStore.getState().createDraft(NAME, AREA_ID, 'free');
+
+    const area = areaFromDraft(currentDraft(), '2026-12-03T09:23:05.000Z');
+
+    expect(area.externalId).toBe(AREA_ID);
+  });
+
   it('adds the points being measured after the finished parts', () => {
-    useDraftStore.getState().createDraft(NAME, 'quad');
+    useDraftStore.getState().createDraft(NAME, AREA_ID, 'quad');
     const draft: Draft = {
       ...currentDraft(),
       parts: [{ id: 'earlier', points: [makePoint({ id: 'a1' })] }],
@@ -370,7 +383,7 @@ describe('areaFromDraft', () => {
 
   it('records how many track readings were taken, without the readings', () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'free');
+    store.createDraft(NAME, AREA_ID, 'free');
     store.beginMeasuring();
     addTrackPoint(39.9251);
     addTrackPoint(39.9252);
@@ -382,7 +395,7 @@ describe('areaFromDraft', () => {
   });
 
   it('stores no totals, only what cannot be recomputed', () => {
-    useDraftStore.getState().createDraft(NAME, 'quad');
+    useDraftStore.getState().createDraft(NAME, AREA_ID, 'quad');
     const area = areaFromDraft(currentDraft(), '2026-12-03T09:23:05.000Z');
 
     for (const key of ['areaM2', 'perimeterM', 'avgAccuracyM', 'trackLengthM', 'info']) {
@@ -404,7 +417,7 @@ describe('saveDraftAsArea', () => {
 
   it('moves the measurement into the areas store and frees the draft', async () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
     store.addPoint(makePoint({ id: 'p1' }));
 
@@ -414,12 +427,13 @@ describe('saveDraftAsArea', () => {
     expect(useAreasStore.getState().areas.map((entry) => entry.id)).toEqual([
       area?.id,
     ]);
+    expect(useAreasStore.getState().areas[0]?.externalId).toBe(AREA_ID);
     expect(useDraftStore.getState().draft).toBeNull();
   });
 
   it('writes the walked track to the area’s own key', async () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'free');
+    store.createDraft(NAME, AREA_ID, 'free');
     store.beginMeasuring();
     store.addPoint(makePoint({ id: 's1', role: 'start' }));
     addTrackPoint(39.9251, '2026-12-03T09:15:00.000Z');
@@ -436,7 +450,7 @@ describe('saveDraftAsArea', () => {
 
   it('writes no track key when nothing was walked', async () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'quad');
+    store.createDraft(NAME, AREA_ID, 'quad');
     store.addPoint(makePoint({ id: 'p1' }));
 
     const area = await saveDraftAsArea();
@@ -446,7 +460,7 @@ describe('saveDraftAsArea', () => {
 
   it('keeps the draft when the track cannot be written', async () => {
     const store = useDraftStore.getState();
-    store.createDraft(NAME, 'free');
+    store.createDraft(NAME, AREA_ID, 'free');
     store.beginMeasuring();
     addTrackPoint(39.9251);
     kv.setItem.mockRejectedValueOnce(new Error('disk full'));

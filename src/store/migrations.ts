@@ -17,6 +17,7 @@ import { partId } from './parts';
  * length, average accuracy) and the place fields of the old form (province,
  * district, neighbourhood, description, surveyor). Version 2 keeps the name,
  * puts the points in a single part, and computes totals when they are needed.
+ * Version 3 adds the ID the surveyor gives each area; older records have none.
  *
  * Every function here must return for any input. If a zustand `migrate`
  * throws, the store never reports itself hydrated and the app stays on the
@@ -76,6 +77,7 @@ function areaFromV1(record: unknown): Area | null {
 
   return {
     id: record.id,
+    externalId: null,
     name: nameFromV1(record),
     mode: modeOf(record.mode),
     parts: singlePart(record.id, pointsOf(record.points)),
@@ -112,6 +114,7 @@ export function migrateDraftFromV1(persisted: unknown): { draft: Draft | null } 
   return {
     draft: {
       id: record.id,
+      externalId: null,
       name: nameFromV1(record),
       mode: modeOf(record.mode),
       phase: phaseOf(record.phase),
@@ -127,6 +130,37 @@ export function migrateDraftFromV1(persisted: unknown): { draft: Draft | null } 
       updatedAt: stringOr(record.updatedAt, createdAt),
     },
   };
+}
+
+/**
+ * Gives a version 2 record the version 3 field. An ID already there is kept:
+ * an older build reopening version 3 data writes it back as version 2.
+ */
+function withExternalId(record: StoredObject): StoredObject {
+  return {
+    ...record,
+    externalId: typeof record.externalId === 'string' ? record.externalId : null,
+  };
+}
+
+function hasId(value: unknown): value is StoredObject {
+  return isObject(value) && typeof value.id === 'string';
+}
+
+/** Upgrades the stored version 2 `{ areas }` state. Unreadable entries are left out. */
+export function migrateAreasFromV2(persisted: unknown): { areas: Area[] } {
+  const stored = isObject(persisted) ? persisted.areas : undefined;
+  if (!Array.isArray(stored)) return { areas: [] };
+
+  return { areas: stored.filter(hasId).map((record) => withExternalId(record) as Area) };
+}
+
+/** Upgrades the stored version 2 `{ draft }` state. */
+export function migrateDraftFromV2(persisted: unknown): { draft: Draft | null } {
+  const record = isObject(persisted) ? persisted.draft : undefined;
+  if (!hasId(record)) return { draft: null };
+
+  return { draft: withExternalId(record) as Draft };
 }
 
 /**

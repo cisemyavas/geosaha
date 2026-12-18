@@ -87,6 +87,15 @@ export const tr = {
     autoNamePrefix: 'Alan',
     nameHint: (autoName: string) => `Boş bırakırsanız “${autoName}” adı verilir.`,
 
+    idLabel: 'Alan ID’si',
+    idPlaceholder: 'Örn. 6000',
+    idHint: 'Boş bırakılamaz.',
+    idRequired: 'Ölçüme başlamak için alan ID’sini yazın.',
+    duplicateIdTitle: 'Bu ID daha önce kullanıldı',
+    duplicateIdBody: (id: string, areaName: string) =>
+      `“${id}” ID’si kayıtlı “${areaName}” alanında da var. Aynı alanı yeniden ölçüyorsanız devam edebilirsiniz.`,
+    duplicateIdConfirm: 'Devam Et',
+
     modeSection: 'Ölçmeye başlamak için bir mod seçin',
     quadTitle: 'Dörtgen',
     quadDescription: '4 köşe işaretleyin. Hızlı ölçüm.',

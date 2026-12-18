@@ -45,6 +45,7 @@ const EAST_PARCEL: Point[] = [
 /** Matches the worked example in the project spec. */
 const AREA: Area = {
   id: '3f2b8c1e-0000-4000-8000-000000000001',
+  externalId: null,
   name: 'Kuzey Otopark Alanı',
   mode: 'quad',
   parts: [{ id: 'part-1', points: PARCEL }],

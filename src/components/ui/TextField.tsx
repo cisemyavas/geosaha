@@ -1,11 +1,19 @@
-import { useState } from 'react';
-import { TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { useState, type Ref } from 'react';
+import {
+  TextInput,
+  View,
+  type TextInputInstance,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
 
 import { useTheme } from '@/theme';
 
 import { Text } from './Text';
 
 export type TextFieldProps = Omit<TextInputProps, 'style'> & {
+  /** Reaches the input itself, so a form can move focus to it. */
+  ref?: Ref<TextInputInstance>;
   /** Always visible: a placeholder-only label disappears as soon as you type. */
   label: string;
   /** Shown under the field, in danger colour, and announced to the reader. */
