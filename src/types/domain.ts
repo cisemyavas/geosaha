@@ -53,12 +53,20 @@ export type TrackPoint = {
 };
 
 /**
+ * The side the surveyor picks for a part once it is finished: `RL`
+ * (Right-Left), `L` (Left) or `R` (Right).
+ */
+export type Side = 'RL' | 'L' | 'R';
+
+/**
  * One closed shape of a measurement. A record has a single part, or several
  * when quad mode measures a region of separate fields.
  */
 export type AreaPart = {
   id: string;
   points: Point[];
+  /** Null only for parts saved before the side was asked for. */
+  side: Side | null;
 };
 
 /**
@@ -111,6 +119,11 @@ export type Draft = {
   parts: AreaPart[];
   /** Points of the part being measured now. */
   points: Point[];
+  /**
+   * Side picked for the part being measured now; null until picked. It moves
+   * into the part on Alan Ekle and on save, which both wait for it.
+   */
+  side: Side | null;
   /** Walked trail. Moves to the area's track key on save. */
   track: TrackPoint[];
   /** Current track segment; bumped on resume. */

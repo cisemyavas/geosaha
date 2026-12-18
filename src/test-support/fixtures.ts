@@ -47,7 +47,13 @@ export function makeArea(overrides: Partial<Area> & Pick<Area, 'id'>): Area {
     externalId: null,
     name: overrides.id,
     mode: 'quad',
-    parts: [{ id: `${overrides.id}-1`, points: squarePoints(10, `${overrides.id}-p`) }],
+    parts: [
+      {
+        id: `${overrides.id}-1`,
+        points: squarePoints(10, `${overrides.id}-p`),
+        side: null,
+      },
+    ],
     trackPointCount: 0,
     activeDurationSec: 540,
     startedAt: '2026-12-03T09:14:05.000Z',

@@ -125,6 +125,20 @@ function draftV2(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** An area as version 3 saved it: with the surveyor's ID, before sides. */
+function areaV3(id: string, overrides: Record<string, unknown> = {}) {
+  return { ...areaV2(id), externalId: '6000', ...overrides };
+}
+
+/** What version 4 makes of a version 2 or 3 record: every field it lacked, empty. */
+function upgraded<T extends { parts: Record<string, unknown>[] }>(record: T) {
+  return {
+    externalId: null,
+    ...record,
+    parts: record.parts.map((part) => ({ ...part, side: null })),
+  };
+}
+
 function stored(key: string): unknown {
   const raw = kv.values.get(key);
   return raw === undefined ? undefined : JSON.parse(raw);
@@ -140,7 +154,7 @@ describe('migrateAreasFromV1', () => {
         externalId: null,
         name: 'Kuzey Otopark',
         mode: 'free',
-        parts: [{ id: 'a1-1', points: POINTS }],
+        parts: [{ id: 'a1-1', points: POINTS, side: null }],
         trackPointCount: 0,
         activeDurationSec: 540,
         startedAt: '2026-12-03T09:14:05.000Z',
@@ -201,6 +215,7 @@ describe('migrateDraftFromV1', () => {
       phase: 'paused',
       parts: [],
       points: [POINTS[0]],
+      side: null,
       track: draftV1().track,
       segment: 1,
       startedAt: '2026-12-03T09:14:05.000Z',
@@ -223,33 +238,71 @@ describe('migrateDraftFromV1', () => {
 });
 
 describe('migrateAreasFromV2', () => {
-  it('gives areas saved before IDs an empty ID and changes nothing else', () => {
+  it('gives version 2 areas an empty ID and empty sides, changing nothing else', () => {
     const { areas } = migrateAreasFromV2({ areas: [areaV2('a1'), areaV2('a2')] });
 
     expect(areas).toEqual([
-      { ...areaV2('a1'), externalId: null },
-      { ...areaV2('a2'), externalId: null },
+      { ...areaV2('a1'), externalId: null, parts: [{ id: 'a1-1', points: POINTS, side: null }] },
+      { ...areaV2('a2'), externalId: null, parts: [{ id: 'a2-1', points: POINTS, side: null }] },
     ]);
   });
 
-  it('keeps an ID that is already there', () => {
-    // An older build reopening version 3 data writes it back as version 2.
-    const { areas } = migrateAreasFromV2({
-      areas: [areaV2('a1', { externalId: '6000' })],
-    });
+  it('gives version 3 parts an empty side and keeps the ID', () => {
+    const { areas } = migrateAreasFromV2({ areas: [areaV3('a1')] });
+
+    expect(areas).toEqual([upgraded(areaV3('a1'))]);
     expect(areas[0]?.externalId).toBe('6000');
   });
 
+  it('gives every part of a region its own empty side', () => {
+    const region = areaV3('r1', {
+      parts: [
+        { id: 'r1-1', points: POINTS },
+        { id: 'r1-2', points: POINTS },
+      ],
+    });
+    const { areas } = migrateAreasFromV2({ areas: [region] });
+    expect(areas[0]?.parts.map((part) => part.side)).toEqual([null, null]);
+  });
+
+  it('keeps an ID and sides that are already there', () => {
+    // An older build reopening newer data writes it back under its own version.
+    const { areas } = migrateAreasFromV2({
+      areas: [
+        areaV2('a1', {
+          externalId: '6000',
+          parts: [{ id: 'a1-1', points: POINTS, side: 'RL' }],
+        }),
+      ],
+    });
+    expect(areas[0]?.externalId).toBe('6000');
+    expect(areas[0]?.parts[0]?.side).toBe('RL');
+  });
+
   it('gives the same result when run twice', () => {
-    const once = migrateAreasFromV2({ areas: [areaV2('a1', { externalId: 'B-12' })] });
+    const once = migrateAreasFromV2({
+      areas: [
+        areaV3('a1', { parts: [{ id: 'a1-1', points: POINTS, side: 'L' }] }),
+        areaV2('a2'),
+      ],
+    });
     expect(migrateAreasFromV2(once)).toEqual(once);
   });
 
-  it('replaces an ID that is not text with an empty one', () => {
+  it('replaces an ID that is not text, or an unknown side, with an empty one', () => {
     const { areas } = migrateAreasFromV2({
-      areas: [areaV2('a1', { externalId: 6000 })],
+      areas: [
+        areaV2('a1', {
+          externalId: 6000,
+          parts: [
+            { id: 'a1-1', points: POINTS, side: 'left' },
+            { id: 'a1-2', points: POINTS, side: 1 },
+          ],
+        }),
+      ],
     });
     expect(areas[0]?.externalId).toBeNull();
+    expect(areas[0]?.parts.map((part) => part.side)).toEqual([null, null]);
   });
 
   it('leaves out an entry that has no id rather than failing', () => {
@@ -269,15 +322,23 @@ describe('migrateAreasFromV2', () => {
 });
 
 describe('migrateDraftFromV2', () => {
-  it('keeps the unfinished measurement and gives it an empty ID', () => {
+  it('keeps the unfinished measurement and gives it an empty ID and sides', () => {
     expect(migrateDraftFromV2({ draft: draftV2() })).toEqual({
-      draft: { ...draftV2(), externalId: null },
+      draft: { ...upgraded(draftV2()), side: null },
     });
   });
 
-  it('keeps an ID that is already there', () => {
-    const { draft } = migrateDraftFromV2({ draft: draftV2({ externalId: '6000' }) });
+  it('keeps an ID and sides that are already there', () => {
+    const { draft } = migrateDraftFromV2({
+      draft: draftV2({
+        externalId: '6000',
+        parts: [{ id: 'draft-1-1', points: POINTS, side: 'L' }],
+        side: 'R',
+      }),
+    });
     expect(draft?.externalId).toBe('6000');
+    expect(draft?.parts[0]?.side).toBe('L');
+    expect(draft?.side).toBe('R');
   });
 
   it('keeps an empty draft slot empty', () => {
@@ -318,7 +379,7 @@ describe('upgrading stored records on launch', () => {
     useDraftStore.getState().flush();
   });
 
-  it('opens version 1 areas and writes them back as version 3', async () => {
+  it('opens version 1 areas and writes them back as version 4', async () => {
     const original = JSON.stringify({
       state: { areas: [areaV1('a1'), areaV1('a2')] },
       version: 1,
@@ -331,11 +392,14 @@ describe('upgrading stored records on launch', () => {
       'Kuzey Otopark',
       'Kuzey Otopark',
     ]);
-    expect(stored(STORAGE_KEYS.areas)).toMatchObject({ version: 3 });
+    expect(stored(STORAGE_KEYS.areas)).toMatchObject({ version: 4 });
     expect(useAreasStore.getState().areas.map((area) => area.externalId)).toEqual([
       null,
       null,
     ]);
+    expect(
+      useAreasStore.getState().areas.flatMap((area) => area.parts.map((part) => part.side)),
+    ).toEqual([null, null]);
     expect(JSON.stringify(stored(STORAGE_KEYS.areas))).not.toContain('Çankaya');
   });
 
@@ -365,7 +429,7 @@ describe('upgrading stored records on launch', () => {
     expect(useAreasStore.getState().areas).toHaveLength(1);
   });
 
-  it('opens version 2 areas and writes them back as version 3', async () => {
+  it('opens version 2 areas and writes them back as version 4', async () => {
     kv.values.set(
       STORAGE_KEYS.areas,
       JSON.stringify({ state: { areas: [areaV2('a1')] }, version: 2 }),
@@ -373,17 +437,30 @@ describe('upgrading stored records on launch', () => {
 
     await useAreasStore.persist.rehydrate();
 
-    expect(useAreasStore.getState().areas).toEqual([
-      { ...areaV2('a1'), externalId: null },
-    ]);
-    expect(stored(STORAGE_KEYS.areas)).toMatchObject({ version: 3 });
+    expect(useAreasStore.getState().areas).toEqual([upgraded(areaV2('a1'))]);
+    expect(stored(STORAGE_KEYS.areas)).toMatchObject({ version: 4 });
     expect(kv.values.has(STORAGE_KEYS.areasBackupV1)).toBe(false);
   });
 
-  it('leaves version 3 areas as they are', async () => {
+  it('opens version 3 areas, keeping their IDs, and writes them back as version 4', async () => {
+    kv.values.set(
+      STORAGE_KEYS.areas,
+      JSON.stringify({ state: { areas: [areaV3('a1')] }, version: 3 }),
+    );
+
+    await useAreasStore.persist.rehydrate();
+
+    expect(useAreasStore.getState().areas).toEqual([upgraded(areaV3('a1'))]);
+    expect(useAreasStore.getState().areas[0]?.externalId).toBe('6000');
+    expect(stored(STORAGE_KEYS.areas)).toMatchObject({ version: 4 });
+  });
+
+  it('leaves version 4 areas as they are', async () => {
     const current = {
-      state: { areas: [{ ...areaV2('a1'), externalId: '6000' }] },
-      version: 3,
+      state: {
+        areas: [areaV3('a1', { parts: [{ id: 'a1-1', points: POINTS, side: 'RL' }] })],
+      },
+      version: 4,
     };
     kv.values.set(STORAGE_KEYS.areas, JSON.stringify(current));
 
@@ -416,10 +493,10 @@ describe('upgrading stored records on launch', () => {
 
     await useDraftStore.persist.rehydrate();
 
-    expect(useDraftStore.getState().draft).toEqual({ ...draftV2(), externalId: null });
+    expect(useDraftStore.getState().draft).toEqual({ ...upgraded(draftV2()), side: null });
     // The draft store batches its writes; the upgraded copy is the next one.
     useDraftStore.getState().flush();
-    expect(stored(STORAGE_KEYS.draft)).toMatchObject({ version: 3 });
+    expect(stored(STORAGE_KEYS.draft)).toMatchObject({ version: 4 });
     expect(kv.values.has(STORAGE_KEYS.draftBackupV1)).toBe(false);
   });
 });

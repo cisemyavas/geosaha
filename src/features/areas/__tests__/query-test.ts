@@ -7,7 +7,7 @@ function area(name: string, createdAt: string): Area {
   return makeArea({
     id: name,
     name,
-    parts: [{ id: `${name}-1`, points: squarePoints(20, `${name}-p`) }],
+    parts: [{ id: `${name}-1`, points: squarePoints(20, `${name}-p`), side: null }],
     createdAt,
   });
 }

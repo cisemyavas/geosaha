@@ -7,6 +7,7 @@ import type {
   DraftPhase,
   MeasureMode,
   Point,
+  Side,
   TrackPoint,
 } from '@/types/domain';
 
@@ -17,7 +18,8 @@ import { partId } from './parts';
  * length, average accuracy) and the place fields of the old form (province,
  * district, neighbourhood, description, surveyor). Version 2 keeps the name,
  * puts the points in a single part, and computes totals when they are needed.
- * Version 3 adds the ID the surveyor gives each area; older records have none.
+ * Version 3 adds the ID the surveyor gives each area, and version 4 the side
+ * picked for each part; older records have neither.
  *
  * Every function here must return for any input. If a zustand `migrate`
  * throws, the store never reports itself hydrated and the app stays on the
@@ -66,7 +68,7 @@ function phaseOf(value: unknown): DraftPhase {
 }
 
 function singlePart(areaId: string, points: Point[]): AreaPart[] {
-  return points.length > 0 ? [{ id: partId(areaId, 1), points }] : [];
+  return points.length > 0 ? [{ id: partId(areaId, 1), points, side: null }] : [];
 }
 
 function areaFromV1(record: unknown): Area | null {
@@ -120,6 +122,7 @@ export function migrateDraftFromV1(persisted: unknown): { draft: Draft | null } 
       phase: phaseOf(record.phase),
       parts: [],
       points: pointsOf(record.points),
+      side: null,
       track: trackOf(record.track),
       segment: numberOr(record.segment, 0),
       startedAt: typeof record.startedAt === 'string' ? record.startedAt : null,
@@ -132,14 +135,30 @@ export function migrateDraftFromV1(persisted: unknown): { draft: Draft | null } 
   };
 }
 
+const SIDES: readonly Side[] = ['RL', 'L', 'R'];
+
+function sideOf(value: unknown): Side | null {
+  return SIDES.find((side) => side === value) ?? null;
+}
+
+function partsWithSides(value: unknown): AreaPart[] {
+  return Array.isArray(value)
+    ? value
+        .filter(isObject)
+        .map((part) => ({ ...part, side: sideOf(part.side) }) as AreaPart)
+    : [];
+}
+
 /**
- * Gives a version 2 record the version 3 field. An ID already there is kept:
- * an older build reopening version 3 data writes it back as version 2.
+ * Gives a version 2 or 3 record the fields added since: the surveyor's ID in
+ * version 3, each part's side in version 4. A value already there is kept: an
+ * older build reopening newer data writes it back under its own version.
  */
-function withExternalId(record: StoredObject): StoredObject {
+function withLaterFields(record: StoredObject): StoredObject {
   return {
     ...record,
     externalId: typeof record.externalId === 'string' ? record.externalId : null,
+    parts: partsWithSides(record.parts),
   };
 }
 
@@ -147,20 +166,22 @@ function hasId(value: unknown): value is StoredObject {
   return isObject(value) && typeof value.id === 'string';
 }
 
-/** Upgrades the stored version 2 `{ areas }` state. Unreadable entries are left out. */
+/** Upgrades the stored version 2 or 3 `{ areas }`. Unreadable entries are left out. */
 export function migrateAreasFromV2(persisted: unknown): { areas: Area[] } {
   const stored = isObject(persisted) ? persisted.areas : undefined;
   if (!Array.isArray(stored)) return { areas: [] };
 
-  return { areas: stored.filter(hasId).map((record) => withExternalId(record) as Area) };
+  return { areas: stored.filter(hasId).map((record) => withLaterFields(record) as Area) };
 }
 
-/** Upgrades the stored version 2 `{ draft }` state. */
+/** Upgrades the stored version 2 or 3 `{ draft }`. */
 export function migrateDraftFromV2(persisted: unknown): { draft: Draft | null } {
   const record = isObject(persisted) ? persisted.draft : undefined;
   if (!hasId(record)) return { draft: null };
 
-  return { draft: withExternalId(record) as Draft };
+  return {
+    draft: { ...withLaterFields(record), side: sideOf(record.side) } as Draft,
+  };
 }
 
 /**

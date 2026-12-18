@@ -35,6 +35,7 @@ function area(overrides: Partial<Area> & { id: string }): Area {
           point('p3', 39.925902, 32.867188),
           point('p4', 39.925871, 32.866034),
         ],
+        side: null,
       },
     ],
     trackPointCount: 0,
@@ -129,7 +130,7 @@ describe('buildExportPayload', () => {
   it('skips an area that cannot form a ring and names the file by the count', () => {
     const broken = area({
       id: 'a2',
-      parts: [{ id: 'a2-1', points: [point('p1', 39.9, 32.8)] }],
+      parts: [{ id: 'a2-1', points: [point('p1', 39.9, 32.8)], side: null }],
     });
     const payload = buildExportPayload(
       [ONE, broken],

@@ -48,7 +48,7 @@ const AREA: Area = {
   externalId: null,
   name: 'Kuzey Otopark Alanı',
   mode: 'quad',
-  parts: [{ id: 'part-1', points: PARCEL }],
+  parts: [{ id: 'part-1', points: PARCEL, side: null }],
   trackPointCount: 0,
   activeDurationSec: 540,
   startedAt: '2026-12-03T09:14:05.000Z',
@@ -59,14 +59,18 @@ const AREA: Area = {
 
 /** The example area with its single part replaced. */
 function withPoints(points: Point[], overrides: Partial<Area> = {}): Area {
-  return { ...AREA, parts: [{ id: 'part-1', points }], ...overrides };
+  return { ...AREA, parts: [{ id: 'part-1', points, side: null }], ...overrides };
 }
 
 /** The example area as a region of the given parts. */
 function withParts(...parts: Point[][]): Area {
   return {
     ...AREA,
-    parts: parts.map((points, index) => ({ id: `part-${index + 1}`, points })),
+    parts: parts.map((points, index) => ({
+      id: `part-${index + 1}`,
+      points,
+      side: null,
+    })),
   };
 }
 

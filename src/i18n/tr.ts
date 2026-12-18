@@ -10,6 +10,12 @@ function cornerOrdinal(position: number): string {
   return CORNER_ORDINALS[position - 1] ?? `${position}.`;
 }
 
+/** The side buttons, in English as asked; they stand for RL, L and R. */
+const SIDE_LABELS = { RL: 'Right-Left', L: 'Left', R: 'Right' } as const;
+
+/** The three side buttons, as the guide card lists them. */
+const SIDE_CHOICES = `${SIDE_LABELS.RL}, ${SIDE_LABELS.L} ya da ${SIDE_LABELS.R}`;
+
 export const tr = {
   app: {
     name: 'GeoSaha',
@@ -156,6 +162,10 @@ export const tr = {
     /** Kaydet for a region of several areas, saved as one record. */
     saveTogether: 'Birlikte Kaydet',
 
+    /** Names the side buttons as a group, for screen readers. */
+    sideLabel: 'Taraf',
+    sides: SIDE_LABELS,
+
     cannotSave: 'Bu ölçüm kaydedilemez',
     warningsTitle: 'Dikkat edilmesi gerekenler',
     saveAnyway: 'Yine de Kaydet',
@@ -211,6 +221,9 @@ export const tr = {
     /** After Alan Ekle: `finished` areas are done, the next has no corner yet. */
     nextPartFirstCorner: (finished: number) =>
       `${finished}. alan tamamlandı. ${finished + 1}. alanın ilk köşesine gidin, orada durup butona basın.`,
+    /** Review before the side is picked; `ordinal` is the area just finished. */
+    quadSideNeeded: (ordinal: number) =>
+      `${ordinal}. alan tamamlandı. Önce bu alanın tarafını seçin: ${SIDE_CHOICES}.`,
     /** `save` is the save button's label: Kaydet, or Birlikte Kaydet. */
     reordered: (save: string) =>
       `Köşeler çapraz işaretlendiği için sırası düzeltildi. Şekli kontrol edin, doğruysa ${save}’e basın.`,
@@ -235,6 +248,8 @@ export const tr = {
       'Ölçüm duraklatıldı, iz kaydedilmiyor. Sürdürmek için Devam Et’e basın.',
     freeDone:
       'Alan kapatıldı. Haritada şekli kontrol edin, doğruysa Kaydet’e basın.',
+    /** Review before the side is picked. */
+    freeSideNeeded: `Alan kapatıldı. Önce alanın tarafını seçin: ${SIDE_CHOICES}.`,
 
     editing:
       'Yanlış duran noktayı basılı tutup doğru yere sürükleyin. Bitince Düzeltmeyi Bitir’e basın.',

@@ -8,6 +8,7 @@ import type {
   DraftPhase,
   MeasureMode,
   Point,
+  Side,
   TrackPoint,
 } from '@/types/domain';
 
@@ -25,9 +26,9 @@ const draftStorage = createThrottledStorage(TRACK_WRITE_INTERVAL_MS);
 
 /**
  * Version 2 has a name instead of the old form's fields, and parts; version 3
- * adds the surveyor's area ID.
+ * adds the surveyor's area ID and version 4 the sides of the parts.
  */
-const DRAFT_VERSION = 3;
+const DRAFT_VERSION = 4;
 
 type DraftState = {
   draft: Draft | null;
@@ -49,9 +50,13 @@ type DraftState = {
   /** Replaces the whole list, after quad reordering or track simplification. */
   setPoints: (points: Point[]) => void;
 
+  /** Sets the side of the part being measured now. */
+  setSide: (side: Side) => void;
+
   /**
    * "Alan Ekle": the points being measured become a finished part of the
-   * region, and measuring starts over for the next one.
+   * region with their side, and measuring starts over for the next one. Does
+   * nothing until a side is picked.
    */
   startNextPart: () => void;
   /** Undoes `startNextPart` while the new part has no points yet. */
@@ -85,14 +90,19 @@ export function draftActiveDurationSec(
 
 /**
  * The Area a draft becomes when saved. The points being measured form the
- * last part; the walked track is stored separately, so only its size is kept.
+ * last part, with the side picked for them; the walked track is stored
+ * separately, so only its size is kept.
  */
 export function areaFromDraft(draft: Draft, finishedAt: string): Area {
   const parts =
     draft.points.length > 0
       ? [
           ...draft.parts,
-          { id: partId(draft.id, draft.parts.length + 1), points: draft.points },
+          {
+            id: partId(draft.id, draft.parts.length + 1),
+            points: draft.points,
+            side: draft.side,
+          },
         ]
       : draft.parts;
 
@@ -136,6 +146,7 @@ export const useDraftStore = create<DraftState>()(
               phase: 'ready',
               parts: [],
               points: [],
+              side: null,
               track: [],
               segment: 0,
               startedAt: null,
@@ -208,9 +219,11 @@ export const useDraftStore = create<DraftState>()(
 
         setPoints: (points) => setNow((draft) => ({ ...draft, points })),
 
+        setSide: (side) => setNow((draft) => ({ ...draft, side })),
+
         startNextPart: () =>
           setNow((draft) => {
-            if (draft.points.length === 0) return draft;
+            if (draft.points.length === 0 || draft.side === null) return draft;
             return {
               ...draft,
               phase: 'measuring',
@@ -219,9 +232,12 @@ export const useDraftStore = create<DraftState>()(
                 {
                   id: partId(draft.id, draft.parts.length + 1),
                   points: draft.points,
+                  side: draft.side,
                 },
               ],
               points: [],
+              // The next part is picked for on its own.
+              side: null,
             };
           }),
 
@@ -234,6 +250,7 @@ export const useDraftStore = create<DraftState>()(
               phase: 'review',
               parts: draft.parts.slice(0, -1),
               points: last.points,
+              side: last.side,
             };
           }),
 
@@ -265,7 +282,7 @@ export const useDraftStore = create<DraftState>()(
       partialize: (state): PersistedDraft => ({ draft: state.draft }),
       migrate: async (persisted, version): Promise<PersistedDraft> => {
         if (version >= DRAFT_VERSION) return persisted as PersistedDraft;
-        // Only adds a field, so there is nothing to back up.
+        // Versions 2 and 3 only lack fields added since: nothing to back up.
         if (version >= 2) return migrateDraftFromV2(persisted);
         await backUpOnce(STORAGE_KEYS.draftBackupV1, persisted, version);
         return migrateDraftFromV1(persisted);

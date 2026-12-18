@@ -29,6 +29,7 @@ function quad(overrides: Partial<QuadGuideInput> = {}): QuadGuideInput {
     event: null,
     editingPoints: false,
     blockingIssue: null,
+    sideMissing: false,
     cornerCount: 0,
     reordered: false,
     finishedParts: 0,
@@ -59,6 +60,7 @@ function free(overrides: Partial<FreeGuideInput> = {}): FreeGuideInput {
     event: null,
     editingPoints: false,
     blockingIssue: null,
+    sideMissing: false,
     closure: WALKING,
     distanceToStartM: 41.6,
     ...overrides,
@@ -165,6 +167,38 @@ describe('quadGuide review', () => {
       t.guide.quadDone,
     );
   });
+
+  it('asks for the side first, since Kaydet and Alan Ekle wait for it', () => {
+    const guide = quadGuide(
+      quad({ phase: 'review', cornerCount: 4, sideMissing: true }),
+    );
+    expect(guide.message).toEqual({
+      text: '1. alan tamamlandı. Önce bu alanın tarafını seçin: Right-Left, Left ya da Right.',
+      kind: 'step',
+    });
+  });
+
+  it('reports a corrected corner order after the side is picked', () => {
+    const waiting = quadGuide(
+      quad({ phase: 'review', reordered: true, sideMissing: true }),
+    );
+    expect(waiting.message?.text).toBe(t.guide.quadSideNeeded(1));
+
+    const picked = quadGuide(quad({ phase: 'review', reordered: true }));
+    expect(picked.message?.text).toBe(t.guide.reordered(t.measure.save));
+  });
+
+  it('puts dragging and a reason it cannot be saved before the side', () => {
+    const reason = t.validation.cornersTooClose;
+    expect(
+      quadGuide(quad({ phase: 'review', sideMissing: true, blockingIssue: reason }))
+        .message?.text,
+    ).toBe(t.guide.cannotSave(reason));
+    expect(
+      quadGuide(quad({ phase: 'review', sideMissing: true, editingPoints: true }))
+        .message?.text,
+    ).toBe(t.guide.editing);
+  });
 });
 
 describe('quadGuide region', () => {
@@ -192,6 +226,15 @@ describe('quadGuide region', () => {
     );
     expect(guide.message?.text).toBe(
       '2 alan haritada gösteriliyor. Tek bölge olarak kaydetmek için Birlikte Kaydet’e, bir alan daha eklemek için Alan Ekle’ye basın.',
+    );
+  });
+
+  it('asks for the side of every area of the region', () => {
+    const guide = quadGuide(
+      quad({ phase: 'review', cornerCount: 4, finishedParts: 2, sideMissing: true }),
+    );
+    expect(guide.message?.text).toBe(
+      '3. alan tamamlandı. Önce bu alanın tarafını seçin: Right-Left, Left ya da Right.',
     );
   });
 
@@ -388,6 +431,12 @@ describe('freeGuide', () => {
       t.guide.freeDone,
     );
   });
+
+  it('asks for the side before the check', () => {
+    expect(freeGuide(free({ phase: 'review', sideMissing: true })).message?.text).toBe(
+      'Alan kapatıldı. Önce alanın tarafını seçin: Right-Left, Left ya da Right.',
+    );
+  });
 });
 
 describe('button names in the card', () => {
@@ -410,6 +459,17 @@ describe('button names in the card', () => {
     ['notSettled keep', t.guide.notSettled(20), t.measure.saveAnyway],
   ])('%s names its button', (_key, text, label) => {
     expect(text).toContain(label);
+  });
+
+  it('keeps the side buttons in English, as asked', () => {
+    expect(t.measure.sides).toEqual({ RL: 'Right-Left', L: 'Left', R: 'Right' });
+  });
+
+  it('lists the three side buttons by their labels', () => {
+    const { RL, L, R } = t.measure.sides;
+    const choices = `${RL}, ${L} ya da ${R}`;
+    expect(t.guide.quadSideNeeded(1)).toContain(choices);
+    expect(t.guide.freeSideNeeded).toContain(choices);
   });
 
   it('labels each quad corner button with its ordinal', () => {

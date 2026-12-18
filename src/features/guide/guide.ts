@@ -56,6 +56,8 @@ type MeasureGuideInput = {
   editingPoints: boolean;
   /** In review, the first reason the measurement cannot be saved. */
   blockingIssue: string | null;
+  /** In review, no side has been picked yet for the area just finished. */
+  sideMissing: boolean;
 };
 
 export type QuadGuideInput = MeasureGuideInput & {
@@ -140,11 +142,14 @@ function reviewStep(
   input: MeasureGuideInput,
   done: string,
   reorderedText: string | null,
+  sideNeeded: string,
 ): GuideMessage {
   if (input.editingPoints) return step(t.guide.editing);
   if (input.blockingIssue) {
     return { text: t.guide.cannotSave(input.blockingIssue), kind: 'problem' };
   }
+  // The buttons that move on wait for the side, so it is asked for first.
+  if (input.sideMissing) return step(sideNeeded);
   return step(reorderedText ?? done);
 }
 
@@ -230,6 +235,7 @@ function quadStep(input: QuadGuideInput): GuideMessage {
         input.reordered
           ? t.guide.reordered(quadSaveLabel(input.finishedParts))
           : null,
+        t.guide.quadSideNeeded(input.finishedParts + 1),
       );
     case 'measuring':
     case 'paused':
@@ -264,7 +270,7 @@ function freeStep(input: FreeGuideInput): GuideMessage {
     case 'paused':
       return { text: t.guide.paused, kind: 'problem' };
     case 'review':
-      return reviewStep(input, t.guide.freeDone, null);
+      return reviewStep(input, t.guide.freeDone, null, t.guide.freeSideNeeded);
     case 'measuring':
       // Back at the start beats the corner news: closing is the next step.
       if (!input.closure.allowed && input.event === 'cornerAdded') {

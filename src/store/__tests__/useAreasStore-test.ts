@@ -19,8 +19,8 @@ const kv = (
 const REGION = makeArea({
   id: 'region',
   parts: [
-    { id: 'region-1', points: squarePoints(20, 'a') },
-    { id: 'region-2', points: squarePoints(20, 'b') },
+    { id: 'region-1', points: squarePoints(20, 'a'), side: 'L' },
+    { id: 'region-2', points: squarePoints(20, 'b'), side: 'RL' },
   ],
 });
 
@@ -46,6 +46,8 @@ describe('useAreasStore', () => {
     const moved = region?.parts[1]?.points[1];
     expect(moved).toMatchObject({ id: 'b2', latitude: 39.93, edited: true });
     expect(region?.parts[0]).toEqual(REGION.parts[0]);
+    // A correction moves a point, never the part's side.
+    expect(region?.parts.map((part) => part.side)).toEqual(['L', 'RL']);
   });
 
   it('removes the areas together with their stored tracks', async () => {

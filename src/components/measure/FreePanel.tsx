@@ -3,9 +3,10 @@ import { Pause, Trash2 } from 'lucide-react-native';
 import { Button, IconButton, Pulse, Row } from '@/components/ui';
 import { useSaveMeasurement, type FreeMeasure } from '@/features/measure';
 import { t } from '@/i18n';
-import type { DraftPhase } from '@/types/domain';
+import type { DraftPhase, Side } from '@/types/domain';
 
 import { MeasureActionButton, samplingRing } from './MeasureActionButton';
+import { SidePicker } from './SidePicker';
 
 export type FreePanelProps = {
   free: FreeMeasure;
@@ -15,6 +16,9 @@ export type FreePanelProps = {
   editingPoints: boolean;
   onToggleEditPoints: () => void;
   onCancel: () => void;
+  /** Side of the walked area; null until picked. */
+  side: Side | null;
+  onSideChange: (side: Side) => void;
 };
 
 /**
@@ -28,6 +32,8 @@ export function FreePanel({
   editingPoints,
   onToggleEditPoints,
   onCancel,
+  side,
+  onSideChange,
 }: FreePanelProps) {
   const { saving, save } = useSaveMeasurement(free.validation);
 
@@ -86,11 +92,13 @@ export function FreePanel({
   if (phase === 'review') {
     return (
       <>
+        <SidePicker value={side} onChange={onSideChange} />
+
         <MeasureActionButton
           label={saving ? t.measure.saving : t.measure.save}
           tone="success"
           onPress={save}
-          disabled={saving}
+          disabled={saving || side === null}
         />
 
         <Row gap="md">

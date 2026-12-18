@@ -11,7 +11,8 @@ export type SegmentedOption<T extends string | number> = {
 
 export type SegmentedControlProps<T extends string | number> = {
   options: readonly SegmentedOption<T>[];
-  value: T;
+  /** Null selects nothing, for a choice the user has to make themselves. */
+  value: T | null;
   onChange: (next: T) => void;
   /** Names the group for screen readers, e.g. "Tema". */
   accessibilityLabel?: string;
@@ -76,6 +77,9 @@ export function SegmentedControl<T extends string | number>({
               variant={selected ? 'subheading' : 'body'}
               color={selected ? 'primaryText' : 'textMuted'}
               numberOfLines={1}
+              // With a large system font, a long label shrinks instead of
+              // losing its end.
+              adjustsFontSizeToFit
             >
               {option.label}
             </Text>

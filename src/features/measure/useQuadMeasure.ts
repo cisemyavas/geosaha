@@ -45,8 +45,8 @@ export type QuadMeasure = {
   remeasureLastCorner: () => void;
   movePoint: (pointId: string, latitude: number, longitude: number) => void;
   /**
-   * "Alan Ekle": checks the finished area as Kaydet would, keeps it, and
-   * starts the next area of the same region.
+   * "Alan Ekle": checks the finished area as Kaydet would, keeps it with its
+   * side, and starts the next area of the same region. Waits for the side.
    */
   addPart: () => void;
   /** Goes back to the last finished area, before its next one has a corner. */
@@ -77,6 +77,7 @@ export function useQuadMeasure(): QuadMeasure {
   const corners = useMemo(() => points ?? [], [points]);
   const parts = draft?.parts;
   const finishedParts = useMemo(() => parts ?? [], [parts]);
+  const side = draft?.side ?? null;
 
   const validation = useMemo(
     () =>
@@ -160,7 +161,7 @@ export function useQuadMeasure(): QuadMeasure {
   }, [corners, setPoints, setPhase, reset]);
 
   const addPart = useCallback(() => {
-    if (corners.length < QUAD_CORNER_COUNT) return;
+    if (corners.length < QUAD_CORNER_COUNT || side === null) return;
     // A part cannot be changed on this screen once the next one starts, so
     // it has to pass the same check as the save.
     confirmValid(validation, t.measure.addPartAnyway, () => {
@@ -170,7 +171,7 @@ export function useQuadMeasure(): QuadMeasure {
       reset();
       hapticSuccess();
     });
-  }, [corners.length, validation, startNextPart, reset]);
+  }, [corners.length, side, validation, startNextPart, reset]);
 
   const cancelAddPart = useCallback(() => {
     if (corners.length > 0 || finishedParts.length === 0) return;

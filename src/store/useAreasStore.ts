@@ -14,9 +14,9 @@ import { removeTracks } from './trackStorage';
 
 /**
  * Version 2 holds parts and no stored totals; version 3 adds the surveyor's
- * area ID. See `migrations.ts`.
+ * area ID and version 4 each part's side. See `migrations.ts`.
  */
-const AREAS_VERSION = 3;
+const AREAS_VERSION = 4;
 
 type AreasState = {
   areas: Area[];
@@ -85,7 +85,7 @@ export const useAreasStore = create<AreasState>()(
       partialize: (state): PersistedAreas => ({ areas: state.areas }),
       migrate: async (persisted, version): Promise<PersistedAreas> => {
         if (version >= AREAS_VERSION) return persisted as PersistedAreas;
-        // Only adds a field, so there is nothing to back up.
+        // Versions 2 and 3 only lack fields added since: nothing to back up.
         if (version >= 2) return migrateAreasFromV2(persisted);
         await backUpOnce(STORAGE_KEYS.areasBackupV1, persisted, version);
         return migrateAreasFromV1(persisted);

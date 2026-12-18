@@ -48,6 +48,7 @@ export default function MeasureScreen() {
   const mapType = useSettingsStore((state) => state.settings.mapType);
   const draft = useDraftStore((state) => state.draft);
   const discardDraft = useDraftStore((state) => state.discardDraft);
+  const setSide = useDraftStore((state) => state.setSide);
   const { status, fix, approximate, waiting, canAskAgain, retry } = useLocation();
   const weak = useWeakSignal(MEASURE_CONFIG.accuracyThresholdM);
   const offline = useOffline();
@@ -89,6 +90,7 @@ export default function MeasureScreen() {
     editingPoints,
     blockingIssue:
       phase === 'review' && firstError ? describeIssue(firstError) : null,
+    sideMissing: phase === 'review' && draft?.side === null,
   };
   const guide =
     mode === 'free'
@@ -322,6 +324,8 @@ export default function MeasureScreen() {
             editingPoints={editingPoints}
             onToggleEditPoints={() => setEditingPoints((value) => !value)}
             onCancel={cancelMeasurement}
+            side={draft.side}
+            onSideChange={setSide}
           />
         ) : (
           <QuadPanel
@@ -332,6 +336,8 @@ export default function MeasureScreen() {
             onToggleEditPoints={() => setEditingPoints((value) => !value)}
             onAddPart={addPartAndFollow}
             onCancel={cancelMeasurement}
+            side={draft.side}
+            onSideChange={setSide}
           />
         )}
       </Column>

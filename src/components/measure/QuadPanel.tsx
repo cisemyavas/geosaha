@@ -8,9 +8,10 @@ import {
   type QuadMeasure,
 } from '@/features/measure';
 import { t } from '@/i18n';
-import type { DraftPhase } from '@/types/domain';
+import type { DraftPhase, Side } from '@/types/domain';
 
 import { MeasureActionButton, samplingRing } from './MeasureActionButton';
+import { SidePicker } from './SidePicker';
 
 export type QuadPanelProps = {
   quad: QuadMeasure;
@@ -22,6 +23,9 @@ export type QuadPanelProps = {
   /** Alan Ekle. The screen wraps it to resume following the surveyor. */
   onAddPart: () => void;
   onCancel: () => void;
+  /** Side of the area being measured; null until picked. */
+  side: Side | null;
+  onSideChange: (side: Side) => void;
 };
 
 /**
@@ -36,12 +40,15 @@ export function QuadPanel({
   onToggleEditPoints,
   onAddPart,
   onCancel,
+  side,
+  onSideChange,
 }: QuadPanelProps) {
   const { saving, save } = useSaveMeasurement(quad.validation);
 
   const busy = quad.progress !== null;
   const backToLastPart =
     quad.corners.length === 0 && quad.finishedParts.length > 0;
+  const sideMissing = side === null;
 
   if (phase === 'ready') {
     return (
@@ -56,6 +63,9 @@ export function QuadPanel({
   if (phase === 'review') {
     return (
       <>
+        {/* Each area gets its own side, before it is kept either way. */}
+        <SidePicker value={side} onChange={onSideChange} />
+
         <MeasureActionButton
           label={
             saving
@@ -64,7 +74,7 @@ export function QuadPanel({
           }
           tone="success"
           onPress={save}
-          disabled={saving || busy}
+          disabled={saving || busy || sideMissing}
         />
 
         {/* The region grows from here. A row of its own, so it is not
@@ -74,7 +84,7 @@ export function QuadPanel({
           variant="secondary"
           size="lg"
           fullWidth
-          disabled={saving || busy || editingPoints}
+          disabled={saving || busy || editingPoints || sideMissing}
           onPress={onAddPart}
         />
 

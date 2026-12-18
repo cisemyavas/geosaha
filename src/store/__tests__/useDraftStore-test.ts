@@ -10,7 +10,7 @@ import {
 } from '@/lib/geojson';
 import { ANKARA, makePoint, squarePoints } from '@/test-support/fixtures';
 import type { KvStoreMock } from '@/test-support/kvStoreMock';
-import type { Draft, Point } from '@/types/domain';
+import type { Draft, Point, Side } from '@/types/domain';
 
 import { trackStorageKey } from '../keys';
 import { saveDraftAsArea } from '../saveDraft';
@@ -78,7 +78,18 @@ describe('useDraftStore', () => {
     expect(draft.startedAt).toBeNull();
     expect(draft.parts).toEqual([]);
     expect(draft.points).toEqual([]);
+    expect(draft.side).toBeNull();
     expect(draft.track).toEqual([]);
+  });
+
+  it('writes a picked side to the phone at once', () => {
+    useDraftStore.getState().createDraft(NAME, AREA_ID, 'quad');
+    kv.setItem.mockClear();
+
+    useDraftStore.getState().setSide('RL');
+
+    expect(currentDraft().side).toBe('RL');
+    expect(kv.setItem).toHaveBeenCalled();
   });
 
   it('keeps a point id and records the captured position when moved', () => {
@@ -151,16 +162,18 @@ describe('regions', () => {
     useDraftStore.getState().flush();
   });
 
-  function measureArea(corners: readonly Point[]) {
+  /** Marks the corners and picks a side, unless `side` is null. */
+  function measureArea(corners: readonly Point[], side: Side | null = 'L') {
     for (const corner of corners) useDraftStore.getState().addPoint(corner);
     useDraftStore.getState().setPhase('review');
+    if (side) useDraftStore.getState().setSide(side);
   }
 
-  it('keeps a finished area and starts the next one on Alan Ekle', () => {
+  it('keeps a finished area with its side and starts the next one on Alan Ekle', () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
-    measureArea(squarePoints(30, 'a'));
+    measureArea(squarePoints(30, 'a'), 'R');
 
     useDraftStore.getState().startNextPart();
 
@@ -168,8 +181,24 @@ describe('regions', () => {
     expect(draft.phase).toBe('measuring');
     expect(draft.points).toEqual([]);
     expect(draft.parts).toEqual([
-      { id: `${draft.id}-1`, points: squarePoints(30, 'a') },
+      { id: `${draft.id}-1`, points: squarePoints(30, 'a'), side: 'R' },
     ]);
+    // The next area is asked about on its own.
+    expect(draft.side).toBeNull();
+  });
+
+  it('keeps nothing on Alan Ekle until a side is picked', () => {
+    const store = useDraftStore.getState();
+    store.createDraft(NAME, AREA_ID, 'quad');
+    store.beginMeasuring();
+    measureArea(squarePoints(30, 'a'), null);
+
+    useDraftStore.getState().startNextPart();
+
+    const draft = currentDraft();
+    expect(draft.phase).toBe('review');
+    expect(draft.parts).toEqual([]);
+    expect(draft.points).toHaveLength(4);
   });
 
   it('writes the finished area to the phone at once', () => {
@@ -194,11 +223,11 @@ describe('regions', () => {
     expect(currentDraft().parts).toEqual([]);
   });
 
-  it('goes back to the last area while the next one is empty', () => {
+  it('goes back to the last area, side included, while the next one is empty', () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
-    measureArea(squarePoints(30, 'a'));
+    measureArea(squarePoints(30, 'a'), 'RL');
     useDraftStore.getState().startNextPart();
 
     useDraftStore.getState().reopenLastPart();
@@ -207,6 +236,7 @@ describe('regions', () => {
     expect(draft.phase).toBe('review');
     expect(draft.parts).toEqual([]);
     expect(draft.points.map((point) => point.id)).toEqual(['a1', 'a2', 'a3', 'a4']);
+    expect(draft.side).toBe('RL');
   });
 
   it('never drops corners of the new area to go back', () => {
@@ -227,16 +257,17 @@ describe('regions', () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
-    measureArea(squarePoints(30, 'a'));
+    measureArea(squarePoints(30, 'a'), 'L');
     useDraftStore.getState().startNextPart();
     // The second car park sits 80 m east of the first.
-    measureArea(squarePoints(20, 'b', offsetByMeters(ANKARA, 80, 0)));
+    measureArea(squarePoints(20, 'b', offsetByMeters(ANKARA, 80, 0)), 'RL');
 
     const area = await saveDraftAsArea();
     if (!area) throw new Error('expected an area');
 
     expect(useAreasStore.getState().areas).toHaveLength(1);
     expect(area.parts.map((part) => part.points.length)).toEqual([4, 4]);
+    expect(area.parts.map((part) => part.side)).toEqual(['L', 'RL']);
 
     const collection = buildFeatureCollection([area]);
     expect(validateFeatureCollection(collection)).toEqual([]);
@@ -305,6 +336,7 @@ describe('a free walk', () => {
       buildFreePolygon({ marked: draft.points, track: draft.track, toleranceM: 1 }),
     );
     useDraftStore.getState().setPhase('review');
+    useDraftStore.getState().setSide('R');
     const recorded = currentDraft().track;
     expect(recorded).toHaveLength(49);
 
@@ -344,18 +376,19 @@ describe('areaFromDraft', () => {
     useDraftStore.getState().flush();
   });
 
-  it('puts the measured points in a single part', () => {
+  it('puts the measured points in a single part, with their side', () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'quad');
     store.addPoint(makePoint({ id: 'p1' }));
     store.addPoint(makePoint({ id: 'p2' }));
+    store.setSide('R');
 
     const draft = currentDraft();
     const area = areaFromDraft(draft, '2026-12-03T09:23:05.000Z');
 
     expect(area.name).toBe(NAME);
     expect(area.parts).toEqual([
-      { id: `${draft.id}-1`, points: draft.points },
+      { id: `${draft.id}-1`, points: draft.points, side: 'R' },
     ]);
     expect(area.finishedAt).toBe('2026-12-03T09:23:05.000Z');
   });
@@ -372,13 +405,15 @@ describe('areaFromDraft', () => {
     useDraftStore.getState().createDraft(NAME, AREA_ID, 'quad');
     const draft: Draft = {
       ...currentDraft(),
-      parts: [{ id: 'earlier', points: [makePoint({ id: 'a1' })] }],
+      parts: [{ id: 'earlier', points: [makePoint({ id: 'a1' })], side: 'L' }],
       points: [makePoint({ id: 'b1' })],
+      side: 'R',
     };
 
     const area = areaFromDraft(draft, '2026-12-03T09:23:05.000Z');
 
     expect(area.parts.map((part) => part.id)).toEqual(['earlier', `${draft.id}-2`]);
+    expect(area.parts.map((part) => part.side)).toEqual(['L', 'R']);
   });
 
   it('records how many track readings were taken, without the readings', () => {
@@ -420,6 +455,7 @@ describe('saveDraftAsArea', () => {
     store.createDraft(NAME, AREA_ID, 'quad');
     store.beginMeasuring();
     store.addPoint(makePoint({ id: 'p1' }));
+    store.setSide('L');
 
     const area = await saveDraftAsArea();
 
@@ -436,6 +472,7 @@ describe('saveDraftAsArea', () => {
     store.createDraft(NAME, AREA_ID, 'free');
     store.beginMeasuring();
     store.addPoint(makePoint({ id: 's1', role: 'start' }));
+    store.setSide('RL');
     addTrackPoint(39.9251, '2026-12-03T09:15:00.000Z');
     addTrackPoint(39.9252, '2026-12-03T09:15:01.000Z');
 
@@ -452,16 +489,30 @@ describe('saveDraftAsArea', () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'quad');
     store.addPoint(makePoint({ id: 'p1' }));
+    store.setSide('L');
 
     const area = await saveDraftAsArea();
 
+    expect(area).not.toBeNull();
     expect(kv.values.has(trackStorageKey(area?.id ?? ''))).toBe(false);
+  });
+
+  it('saves nothing until the side is picked', async () => {
+    const store = useDraftStore.getState();
+    store.createDraft(NAME, AREA_ID, 'quad');
+    store.addPoint(makePoint({ id: 'p1' }));
+
+    await expect(saveDraftAsArea()).resolves.toBeNull();
+
+    expect(useAreasStore.getState().areas).toEqual([]);
+    expect(useDraftStore.getState().draft?.points).toHaveLength(1);
   });
 
   it('keeps the draft when the track cannot be written', async () => {
     const store = useDraftStore.getState();
     store.createDraft(NAME, AREA_ID, 'free');
     store.beginMeasuring();
+    store.setSide('L');
     addTrackPoint(39.9251);
     kv.setItem.mockRejectedValueOnce(new Error('disk full'));
 
