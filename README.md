@@ -11,7 +11,7 @@ Sınırda yürüyün ya da dört köşeyi işaretleyin. GeoSaha alanı çizer, t
 [![Expo SDK 58](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white)](https://docs.expo.dev/)
 [![React Native 0.88](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)](https://reactnative.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/testler-526%20ge%C3%A7iyor-2EA44F?logo=jest&logoColor=white)](#kalite)
+[![Tests](https://img.shields.io/badge/testler-571%20ge%C3%A7iyor-2EA44F?logo=jest&logoColor=white)](#kalite)
 [![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS-0E7C66)](#kurulum)
 [![License: MIT](https://img.shields.io/badge/lisans-MIT-yellow.svg)](LICENSE)
 
@@ -46,7 +46,7 @@ Tasarımın merkezinde **sahada, güneş altında, tek elle çalışan biri** va
 | **Ne zaman?** | Köşeleri belli, düzgün alanlar | Eğri ya da düzensiz sınırlar |
 | **Nasıl?** | Dört köşede durup düğmeye basılır | Sınır boyunca yürünür ve başlangıca dönülür |
 | **Köşeler** | Her köşe 10–20 saniyelik GPS örneklemesiyle alınır | 3 saniye durulan yer otomatik köşe olur, telefon titrer |
-| **Ek yetenek** | Birden çok alan tek bir **bölge** olarak kaydedilir (MultiPolygon) | Yürünen izin tamamı saklanır ve dışa aktarılır |
+| **Ek yetenek** | Birden çok alan tek bir **bölge** olarak kaydedilir, dosyada her alan ayrı bir Polygon'dur | Yürünen izin tamamı telefonda saklanır |
 
 ### 🎯 Doğruluk için mühendislik
 
@@ -79,10 +79,16 @@ Hatalı bir şekil kaydedilmez. Uyarı gerektiren durumlarda ise kullanıcının
 - **Noktaları sonradan düzeltme.** Yanlış duran bir nokta haritada sürüklenerek düzeltilir. Orijinal GPS konumu ayrıca saklanır, böylece neyin değiştiği her zaman izlenebilir.
 - **Çevrimdışı farkındalık.** İnternet yoksa sarı kart bunu söyler ve ölçümün etkilenmediğini belirtir.
 
+### 🏷️ Alan ID'si ve taraf
+
+- **Her ölçüm bir alan ID'si taşır.** ID, yeni ölçüm ekranında alan adının altına yazılır. Zorunludur, genelde sayıdır ama harf de içerebilir. Aynı ID ikinci kez girilirse uygulama uyarır, ama aynı alan yeniden ölçülebildiği için devam etmeye izin verir.
+- **Her alanın tarafı seçilir.** Bir alan bittiğinde *Right-Left*, *Left* ya da *Right* seçilir. Taraf seçilmeden sonraki alana geçilemez ve kayıt yapılamaz. Bölgedeki her alanın tarafı ayrı tutulur.
+
 ### 📤 Veri ve dışa aktarma
 
-- **GeoJSON (RFC 7946)** formatında çıktı verir. Alanlar, yürünen izler ve noktalar ayrı katmanlar halinde yazılır. Dosya QGIS'te ve geojson.io'da doğrudan açılır.
-- Dosya paylaşım menüsüyle (e-posta, WhatsApp, Drive…) gönderilebilir ya da panoya kopyalanabilir.
+- **GeoJSON (RFC 7946)** formatında çıktı verir. Her alan kendi dosyasıdır: içinde alanın adı, ID'si ve her bölümü için tarafıyla birlikte bir Polygon bulunur. Dosya QGIS'te ve geojson.io'da doğrudan açılır.
+- **Saat, GPS hassasiyeti ve yürünen iz telefonda kalır**, dosyaya yazılmaz.
+- Dosya telefona indirilebilir (kaydedileceği klasörü siz seçersiniz), paylaşım menüsüyle (e-posta, WhatsApp, Drive…) gönderilebilir ya da panoya kopyalanabilir. Birden çok alan seçilirse her biri aynı klasöre ayrı bir dosya olarak kaydedilir. Klasörde aynı adda dosya varsa üzerine yazılmaz, yeni dosya numaralandırılır.
 - Dosya telefondan çıkmadan önce doğrulanır. Bir sorun varsa paylaşmadan önce gösterilir.
 - Kayıtlı alanlar listesinde **Türkçe karakter duyarlı arama** (`ı/i`, `ş/s` aynı kabul edilir), sıralama, çoklu seçim, toplu silme ve toplu dışa aktarma bulunur.
 - Uydu, hibrit ve standart harita katmanları arasında geçiş yapılabilir. Kayıtlı tüm alanlar harita üzerinde görünür.
@@ -93,19 +99,21 @@ Hatalı bir şekil kaydedilmez. Uyarı gerektiren durumlarda ise kullanıcının
 
 ```mermaid
 flowchart LR
-    A(["Yeni Ölçüm"]) --> B{"Mod seçimi"}
+    A(["Yeni Ölçüm<br/>ad ve alan ID'si"]) --> B{"Mod seçimi"}
     B -->|Dörtgen| C["Her köşede dur<br/>10–20 sn GPS örneklemesi"]
     B -->|Serbest| D["Sınır boyunca yürü<br/>köşede 3 sn dur, telefon titrer"]
-    C --> E["Köşe sırası düzeltilir<br/>şekil doğrulanır"]
-    D --> F["Başlangıca dön<br/>iz temizlenir ve sadeleşir"]
+    C --> E["Köşe sırası düzeltilir<br/>şekil doğrulanır, taraf seçilir"]
+    D --> F["Başlangıca dön<br/>iz sadeleşir, taraf seçilir"]
     E --> G[("Telefonda kaydedilir")]
     F --> G
-    G --> H["GeoJSON<br/>QGIS · geojson.io · CBS"]
+    G --> H["Alan başına bir GeoJSON<br/>indir · paylaş · QGIS"]
 ```
 
-**Dörtgen modu:** Başlat'a basın, ilk köşeye gidin ve düğmeye basın. Telefonu sabit tuttuğunuz en az 10 saniyede köşe kaydedilir. Dört köşeden sonra şekli kontrol edip kaydedersiniz. Aynı bölgede başka bir alan da varsa *Alan Ekle* ile devam eder, hepsini tek kayıt olarak saklarsınız.
+Her ölçüm, alanın adı ve ID'si yazılarak başlar.
 
-**Serbest mod:** Sınırda bir noktada durup Başlat'a basın ve sınır boyunca yürüyün. Köşelerde birkaç saniye durduğunuzda telefon titrer ve köşe işaretlenir. Başlangıca döndüğünüzde *Alanı Kapat* düğmesi belirir.
+**Dörtgen modu:** Başlat'a basın, ilk köşeye gidin ve düğmeye basın. Telefonu sabit tuttuğunuz en az 10 saniyede köşe kaydedilir. Dört köşeden sonra alanın tarafını seçer, şekli kontrol edip kaydedersiniz. Aynı bölgede başka bir alan da varsa *Alan Ekle* ile devam eder, onun da tarafını seçer ve hepsini tek kayıt olarak saklarsınız.
+
+**Serbest mod:** Sınırda bir noktada durup Başlat'a basın ve sınır boyunca yürüyün. Köşelerde birkaç saniye durduğunuzda telefon titrer ve köşe işaretlenir. Başlangıca döndüğünüzde *Alanı Kapat* düğmesi belirir. Alanı kapattıktan sonra tarafını seçip kaydedersiniz.
 
 ---
 
@@ -133,28 +141,55 @@ GeoSaha'nın çekirdeği belirli bir sektöre bağlı değildir. "Bir yerin sın
 
 ## GeoJSON çıktısı
 
-Her dışa aktarma, standart bir `FeatureCollection` dosyasıdır. Alan, iz ve nokta ayrı katmanlardır. Alanın yüzölçümü ve çevresi dosyaya bilerek yazılmaz, çünkü CBS yazılımları bunları geometriden daha doğru hesaplar.
+Her alan, standart bir `FeatureCollection` dosyasıdır. Dosyanın adı alan ID'si ile alan adından oluşur, örneğin `6000_ornek-cadde.geojson`. İçinde yalnızca alanın adı (`name`), ID'si (`areaId`) ve her bölümünün sınırı ile tarafı (`side`) bulunur.
 
-```jsonc
+- Bir bölge olarak birlikte kaydedilen alanlar tek dosyada, her biri ayrı bir `Polygon` olarak yer alır.
+- `side` değeri `RL` (Right-Left), `L` (Left) ya da `R` (Right) olur.
+- Yalnızca rakamlardan oluşan ID sayı olarak (`6000`), harf içeren ya da sıfırla başlayan ID metin olarak (`"A-12"`, `"0600"`) yazılır.
+- Koordinatlar `[boylam, enlem]` sırasıyla, 6 ondalıkla (yaklaşık 10 cm) ve RFC 7946'nın istediği gibi saat yönünün tersine yazılır.
+
+Alanın yüzölçümü ve çevresi dosyaya bilerek yazılmaz, çünkü CBS yazılımları bunları geometriden daha doğru hesaplar. ID'si ya da tarafı olmayan eski kayıtlar dosyaya yazılmaz, dışa aktarma ekranı bunları nedeniyle birlikte gösterir.
+
+```json
 {
   "type": "FeatureCollection",
-  "geosaha": { "schemaVersion": 4, "exportedAt": "2026-12-07T10:42:00.000Z", "areaCount": 1 },
+  "name": "Örnek Cadde",
+  "areaId": 6000,
   "features": [
     {
       "type": "Feature",
-      "id": "…",
-      "geometry": { "type": "Polygon", "coordinates": [[[32.8541203, 39.9207741], "…"]] },
       "properties": {
-        "featureType": "area", "name": "Kuzey Otopark", "mode": "quad",
-        "partCount": 1, "pointCount": 4, "avgAccuracyM": 3.2
+        "side": "L"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [28.977000, 41.008030],
+            [28.977550, 41.008030],
+            [28.977550, 41.008057],
+            [28.977000, 41.008057],
+            [28.977000, 41.008030]
+          ]
+        ]
       }
     },
     {
       "type": "Feature",
-      "geometry": { "type": "Point", "coordinates": [32.8541203, 39.9207741] },
       "properties": {
-        "featureType": "point", "role": "corner", "seq": 1,
-        "accuracyM": 2.8, "sampleCount": 12, "edited": false
+        "side": "RL"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [28.978260, 41.007943],
+            [28.978500, 41.007943],
+            [28.978500, 41.008057],
+            [28.978260, 41.008057],
+            [28.978260, 41.007943]
+          ]
+        ]
       }
     }
   ]
@@ -184,7 +219,7 @@ app/                    Ekranlar (Expo Router)
 ├─ index.tsx            Ana harita
 ├─ measure/             Yeni ölçüm ve canlı ölçüm ekranı
 ├─ areas/               Kayıtlı alanlar, detay ve düzenleme
-└─ export.tsx           GeoJSON önizleme ve paylaşım
+└─ export.tsx           GeoJSON önizleme, indirme ve paylaşım
 src/
 ├─ components/          Yeniden kullanılabilir arayüz parçaları (ui, map, measure, area)
 ├─ features/            Özellik mantığı: location, measure, guide, export, network
@@ -235,12 +270,13 @@ Anahtar tanımlı değilse derleme bilerek durur, haritası açılmayan bir APK 
 ## Kalite
 
 ```bash
-npx jest            # 37 test dosyası, 526 test
+npx jest            # 42 test dosyası, 571 test
 npx tsc --noEmit    # tip denetimi
 npx expo lint       # lint
 ```
 
-- **526 birim testi** geometri, GPS ortalama, kapanış kuralları, iz kaydı, GeoJSON şeması, store geçişleri, yönerge kartı metinleri ve renk kontrastlarını kapsar.
+- **571 birim testi** geometri, GPS ortalama, kapanış kuralları, iz kaydı, GeoJSON dosya biçimi, store geçişleri, yönerge kartı metinleri ve renk kontrastlarını kapsar.
+- Üretilen GeoJSON dosyası, beklenen örnek dosyayla karakter karakter karşılaştırılarak test edilir.
 - Yönerge kartı bir düğmeyi anıyorsa, testler o düğmenin etiketinin birebir aynı olduğunu doğrular.
 - Kalıcı veri sürümlenmiştir. Eski sürümle kaydedilmiş alanlar yeni sürüme otomatik ve testli olarak taşınır.
 
@@ -250,7 +286,7 @@ npx expo lint       # lint
 
 - **Hesap, sunucu ve takip yok.** Tüm ölçümler yalnızca telefonda saklanır. Ölçüm verisi, siz paylaşmadıkça cihazdan çıkmaz.
 - **Konum yalnızca uygulama açıkken kullanılır.** Arka planda konum izni istenmez. Uygulamadan çıkıldığında ölçüm duraklar.
-- **Kullanılmayan Android izinleri** (depolama, üstte gösterme, açılışta başlama) derlemeden açıkça çıkarılmıştır.
+- **Kullanılmayan Android izinleri** (depolama, üstte gösterme, açılışta başlama) derlemeden açıkça çıkarılmıştır. Dosya indirmek için de depolama izni gerekmez: dosya, sistemin klasör seçicisinde seçtiğiniz klasöre yazılır.
 - **Gizli anahtarlar depoda yer almaz.** `.env.local`, imza dosyaları (`*.jks`, `*.p12`, `*.key`…) ve yerel ayarlar `.gitignore` ile dışarıda tutulur.
 
 ---
@@ -267,9 +303,9 @@ npx expo lint       # lint
 
 ## In English
 
-**GeoSaha** is an offline-first mobile app that turns an ordinary phone into a field area-surveying tool. Walk the boundary (free mode) or stand at four corners (quad mode). GeoSaha cleans and averages the GPS readings, builds a validated polygon, stores it on the device and exports standards-compliant **GeoJSON (RFC 7946)** that opens directly in QGIS.
+**GeoSaha** is an offline-first mobile app that turns an ordinary phone into a field area-surveying tool. Walk the boundary (free mode) or stand at four corners (quad mode). GeoSaha cleans and averages the GPS readings, builds a validated polygon and stores it on the device. Each area is exported as its own standards-compliant **GeoJSON (RFC 7946)** file that carries the area ID and a side (Right-Left, Left or Right) for every part. The file opens directly in QGIS and can be downloaded to a folder of your choice or shared.
 
-Under the hood it uses inverse-variance weighted GPS averaging with outlier rejection, a settle detector for corner captures, a 1-D Kalman filter with jump rejection for walked tracks, metre-based Douglas–Peucker simplification, self-intersection repair and pre-save validation. It is built with Expo SDK 58, React Native, TypeScript and Zustand, and covered by 526 unit tests. The UI is designed for outdoor use: measured WCAG contrast for sunlight, 48 dp touch targets and a single guide card that tells first-time users exactly what to do next. The interface is currently in Turkish.
+Under the hood it uses inverse-variance weighted GPS averaging with outlier rejection, a settle detector for corner captures, a 1-D Kalman filter with jump rejection for walked tracks, metre-based Douglas–Peucker simplification, self-intersection repair and pre-save validation. It is built with Expo SDK 58, React Native, TypeScript and Zustand, and covered by 571 unit tests. The UI is designed for outdoor use: measured WCAG contrast for sunlight, 48 dp touch targets and a single guide card that tells first-time users exactly what to do next. The interface is currently in Turkish.
 
 Use cases include agriculture, park and landscape management, construction site surveys, insurance damage assessment, disaster response, forestry, solar-farm feasibility, municipal inventories, archaeology and GIS education.
 
