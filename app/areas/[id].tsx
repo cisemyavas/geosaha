@@ -106,7 +106,8 @@ export default function AreaDetailScreen() {
   }
 
   const points = allPoints(area);
-  const startPoint = points.find((point) => point.role === 'start') ?? null;
+  // Each free-mode area of a region has its own start point and flag.
+  const startPoints = points.filter((point) => point.role === 'start');
   const manyParts = area.parts.length > 1;
 
   return (
@@ -176,7 +177,9 @@ export default function AreaDetailScreen() {
                   movePoint(area.id, pointId, latitude, longitude)
                 }
               />
-              {startPoint ? <StartFlag point={startPoint} /> : null}
+              {startPoints.map((point) => (
+                <StartFlag key={point.id} point={point} />
+              ))}
             </MapCanvas>
           </View>
 
