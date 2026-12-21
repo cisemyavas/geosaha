@@ -224,9 +224,20 @@ export const useDraftStore = create<DraftState>()(
         startNextPart: () =>
           setNow((draft) => {
             if (draft.points.length === 0 || draft.side === null) return draft;
+            // A free walk stops until Başlat at the next area's start, so the
+            // way there is not recorded, and its trail gets a segment of its
+            // own. Quad mode goes straight on to the next corners.
+            const free = draft.mode === 'free';
             return {
               ...draft,
-              phase: 'measuring',
+              phase: free ? 'ready' : 'measuring',
+              ...(free
+                ? {
+                    activeDurationSec: draftActiveDurationSec(draft),
+                    lastResumedAt: null,
+                    segment: draft.segment + 1,
+                  }
+                : {}),
               parts: [
                 ...draft.parts,
                 {

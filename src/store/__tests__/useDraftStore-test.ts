@@ -1,4 +1,4 @@
-import { buildFreePolygon } from '@/features/measure/freePolygon';
+import { buildFreePolygon, partTrack } from '@/features/measure/freePolygon';
 import { offsetByMeters, roundCoordinate } from '@/lib/geo/coordinates';
 import {
   buildAreaCollection,
@@ -364,6 +364,117 @@ describe('a free walk', () => {
     expect(parsed.features[0]?.properties).toEqual({ side: 'R' });
     expect(parsed.features[0]?.geometry.type).toBe('Polygon');
     expect(file.text).not.toContain('2026-');
+  });
+  it('walks a region of two areas, each on its own trail, into one file', async () => {
+    const store = useDraftStore.getState();
+    store.createDraft(NAME, AREA_ID, 'free');
+
+    // First area: a 30 × 20 m field, walked from its own start.
+    store.addPoint(
+      makePoint({ id: 's1', role: 'start', capturedAt: new Date(STARTED_MS).toISOString() }),
+    );
+    useDraftStore.getState().beginMeasuring();
+    walk(leg(0, 30, (east) => [east, 0]), 1);
+    walk(leg(0, 20, (north) => [30, north]), 16);
+    walk(leg(30, 0, (east) => [east, 20]), 26);
+    walk(leg(20, 2, (north) => [0, north]), 41);
+    let draft = currentDraft();
+    useDraftStore.getState().setPoints(
+      buildFreePolygon({
+        marked: draft.points,
+        track: partTrack(draft.track, draft.points[0] ?? null),
+        toleranceM: 1,
+      }),
+    );
+    useDraftStore.getState().setPhase('review');
+    useDraftStore.getState().setSide('L');
+
+    useDraftStore.getState().startNextPart();
+
+    // Alan Ekle stops the walk: nothing is recorded on the way to the next
+    // area, and its trail gets a segment of its own.
+    draft = currentDraft();
+    expect(draft.phase).toBe('ready');
+    expect(draft.lastResumedAt).toBeNull();
+    expect(draft.points).toEqual([]);
+    expect(draft.side).toBeNull();
+    expect(draft.parts.map((part) => part.side)).toEqual(['L']);
+    const firstSegment = draft.track.at(-1)?.segment ?? -1;
+    expect(draft.segment).toBe(firstSegment + 1);
+
+    // Second area, 100 m east, from its own start.
+    const secondStartMs = STARTED_MS + 300_000;
+    useDraftStore.getState().addPoint(
+      makePoint({
+        id: 's2',
+        role: 'start',
+        ...offsetByMeters(ANKARA, 100, 0),
+        capturedAt: new Date(secondStartMs).toISOString(),
+      }),
+    );
+    useDraftStore.getState().beginMeasuring();
+    walk(leg(100, 120, (east) => [east, 0]), 301);
+    walk(leg(0, 20, (north) => [120, north]), 311);
+    walk(leg(120, 100, (east) => [east, 20]), 321);
+    walk(leg(20, 2, (north) => [100, north]), 331);
+
+    // Only the second area's readings count towards it.
+    draft = currentDraft();
+    const second = partTrack(draft.track, draft.points[0] ?? null);
+    expect(second.length).toBeGreaterThan(0);
+    expect(second.every((reading) => reading.segment === draft.segment)).toBe(true);
+    expect(draft.track.length).toBeGreaterThan(second.length);
+
+    useDraftStore.getState().setPoints(
+      buildFreePolygon({ marked: draft.points, track: second, toleranceM: 1 }),
+    );
+    useDraftStore.getState().setPhase('review');
+    useDraftStore.getState().setSide('RL');
+
+    const area = await saveDraftAsArea();
+    if (!area) throw new Error('expected an area');
+    expect(area.mode).toBe('free');
+    expect(area.parts.map((part) => part.side)).toEqual(['L', 'RL']);
+
+    // One file, one Polygon per area, each with its side; neither outline
+    // reaches the other area.
+    const [file] = buildExportPayload([area]).files;
+    if (!file) throw new Error('expected a file');
+    expect(file.problems).toEqual([]);
+    const parsed = JSON.parse(file.text) as {
+      areaId: unknown;
+      features: { properties: unknown; geometry: { coordinates: number[][][] } }[];
+    };
+    expect(parsed.areaId).toBe('KO-6000');
+    expect(parsed.features.map((feature) => feature.properties)).toEqual([
+      { side: 'L' },
+      { side: 'RL' },
+    ]);
+    const splitLongitude = offsetByMeters(ANKARA, 60, 0).longitude;
+    const [first, last] = parsed.features.map(
+      (feature) => feature.geometry.coordinates[0] ?? [],
+    );
+    expect(first?.every(([lng]) => (lng ?? 0) < splitLongitude)).toBe(true);
+    expect(last?.every(([lng]) => (lng ?? 0) > splitLongitude)).toBe(true);
+  });
+
+  it('goes back to the closed area when Alan Ekle is undone before Başlat', () => {
+    const store = useDraftStore.getState();
+    store.createDraft(NAME, AREA_ID, 'free');
+    store.addPoint(makePoint({ id: 's1', role: 'start' }));
+    useDraftStore.getState().beginMeasuring();
+    useDraftStore.getState().setPoints(squarePoints(30, 'a'));
+    useDraftStore.getState().setPhase('review');
+    useDraftStore.getState().setSide('R');
+    useDraftStore.getState().startNextPart();
+
+    useDraftStore.getState().reopenLastPart();
+
+    const draft = currentDraft();
+    expect(draft.phase).toBe('review');
+    expect(draft.parts).toEqual([]);
+    expect(draft.points).toEqual(squarePoints(30, 'a'));
+    expect(draft.side).toBe('R');
   });
 });
 

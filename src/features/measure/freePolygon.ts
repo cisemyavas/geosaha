@@ -40,6 +40,20 @@ export type FreeWalkStats = {
 };
 
 /**
+ * The trail of the area being walked now. A region keeps one trail for all
+ * its areas, and each area starts at its own start point, so the readings
+ * before that point belong to the areas already finished.
+ */
+export function partTrack(
+  track: readonly TrackPoint[],
+  start: Pick<Point, 'capturedAt'> | null,
+): TrackPoint[] {
+  if (!start) return [];
+  const from = Date.parse(start.capturedAt);
+  return track.filter((point) => Date.parse(point.recordedAt) >= from);
+}
+
+/**
  * Totals for the live readout and the closure rule.
  *
  * Distance is summed within each segment: the trail gains a new segment on

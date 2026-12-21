@@ -7,7 +7,7 @@ import {
 } from '@/lib/geo';
 import type { Point, TrackPoint } from '@/types/domain';
 
-import { buildFreePolygon, freeWalkStats } from '../freePolygon';
+import { buildFreePolygon, freeWalkStats, partTrack } from '../freePolygon';
 
 const ORIGIN = { latitude: 39.925101, longitude: 32.866012 };
 const BASE_MS = Date.parse('2026-12-03T09:00:00.000Z');
@@ -60,6 +60,19 @@ let counter = 0;
 const nextId = () => `generated-${(counter += 1)}`;
 beforeEach(() => {
   counter = 0;
+});
+
+describe('partTrack', () => {
+  it('keeps the readings from the start point on', () => {
+    const earlier = [track(0, 0, 1), track(2, 0, 2)];
+    const later = [track(50, 0, 100, 1), track(52, 0, 101, 1)];
+    const start = marked(50, 0, 99, 'start', 's2');
+    expect(partTrack([...earlier, ...later], start)).toEqual(later);
+  });
+
+  it('has nothing before the start point is taken', () => {
+    expect(partTrack([track(0, 0, 1)], null)).toEqual([]);
+  });
 });
 
 describe('freeWalkStats', () => {

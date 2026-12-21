@@ -82,6 +82,9 @@ function freeMeasure(): FreeMeasure {
     closeArea: jest.fn(),
     closeStraight: jest.fn(),
     movePoint: jest.fn(),
+    finishedParts: [],
+    addPart: jest.fn(),
+    cancelAddPart: jest.fn(),
   };
 }
 

@@ -16,7 +16,7 @@ import {
 } from '@/lib/geo';
 import { createId } from '@/lib/id';
 import { useDraftStore } from '@/store';
-import type { Point } from '@/types/domain';
+import type { AreaPart, Point } from '@/types/domain';
 
 import {
   cornerFromStop,
@@ -30,6 +30,7 @@ import type { MeasureEvent } from './corners';
 import {
   buildFreePolygon,
   freeWalkStats,
+  partTrack,
   type FreeWalkStats,
 } from './freePolygon';
 import { hapticError, hapticSuccess, hapticTick } from './haptics';
@@ -37,6 +38,7 @@ import { evaluateTrackPoint } from './trackRecorder';
 import { useAutoPause } from './useAutoPause';
 import type { SamplingProgress } from './useGpsAveraging';
 import { usePointCapture } from './usePointCapture';
+import { confirmValid } from './useSaveMeasurement';
 
 /**
  * How long the card says a corner was just marked, counted from when the
@@ -104,6 +106,16 @@ export type FreeMeasure = {
   /** Asks first, then closes with a straight line back to the start. */
   closeStraight: () => void;
   movePoint: (pointId: string, latitude: number, longitude: number) => void;
+
+  /** Areas of the region already finished, each with its side. */
+  finishedParts: AreaPart[];
+  /**
+   * "Alan Ekle": checks the closed area as Kaydet would, keeps it with its
+   * side, and waits for Başlat at the next area's start. Waits for the side.
+   */
+  addPart: () => void;
+  /** Goes back to the last finished area, before the next one is started. */
+  cancelAddPart: () => void;
 };
 
 /**
@@ -125,6 +137,8 @@ export function useFreeMeasure(): FreeMeasure {
   const pauseDraft = useDraftStore((state) => state.pause);
   const resumeDraft = useDraftStore((state) => state.resume);
   const flush = useDraftStore((state) => state.flush);
+  const startNextPart = useDraftStore((state) => state.startNextPart);
+  const reopenLastPart = useDraftStore((state) => state.reopenLastPart);
 
   const { fix } = useLocation();
 
@@ -147,8 +161,16 @@ export function useFreeMeasure(): FreeMeasure {
 
   const lastCorner = useMemo(() => latestCorner(points), [points]);
 
-  // Recomputed when the trail grows, which is at most once a second.
-  const stats = useMemo(() => freeWalkStats(track, startPoint), [track, startPoint]);
+  const parts = draft?.parts;
+  const finishedParts = useMemo(() => parts ?? [], [parts]);
+  const side = draft?.side ?? null;
+
+  // Recomputed when the trail grows, which is at most once a second. Only
+  // the area being walked counts, not the ones finished before it.
+  const stats = useMemo(
+    () => freeWalkStats(partTrack(track, startPoint), startPoint),
+    [track, startPoint],
+  );
 
   const distanceToStartM = useMemo(() => {
     if (!startPoint || !fix) return null;
@@ -252,7 +274,7 @@ export function useFreeMeasure(): FreeMeasure {
       // Once the area can be closed, a stop inside the closure circle is the
       // surveyor back at the flag rather than a new corner.
       const closing = closureOf(
-        freeWalkStats(current.track, start),
+        freeWalkStats(partTrack(current.track, start), start),
         start ? distanceM(start, fix) : null,
         fix.accuracyM,
       );
@@ -344,9 +366,10 @@ export function useFreeMeasure(): FreeMeasure {
     }
 
     const current = useDraftStore.getState().draft ?? before;
+    const start = current.points.find((point) => point.role === 'start') ?? null;
     const polygon = buildFreePolygon({
       marked: current.points,
-      track: current.track,
+      track: partTrack(current.track, start),
       toleranceM: MEASURE_CONFIG.simplifyToleranceM,
     });
 
@@ -381,6 +404,24 @@ export function useFreeMeasure(): FreeMeasure {
     );
   }, [straightGapM, finish]);
 
+  const addPart = useCallback(() => {
+    if (!closed || side === null) return;
+    // A finished area cannot be changed on this screen once the next one
+    // starts, so it has to pass the same check as the save.
+    confirmValid(validation, t.measure.addPartAnyway, () => {
+      startNextPart();
+      hapticSuccess();
+    });
+  }, [closed, side, validation, startNextPart]);
+
+  const cancelAddPart = useCallback(() => {
+    if (phase !== 'ready' || points.length > 0 || finishedParts.length === 0) {
+      return;
+    }
+    reopenLastPart();
+    hapticTick();
+  }, [phase, points.length, finishedParts.length, reopenLastPart]);
+
   // One thing at a time in the card: a failed start, then the time away
   // from the app, then a corner just marked.
   const event: MeasureEvent | null = startCapture.failed
@@ -409,5 +450,8 @@ export function useFreeMeasure(): FreeMeasure {
     closeArea,
     closeStraight,
     movePoint,
+    finishedParts,
+    addPart,
+    cancelAddPart,
   };
 }
