@@ -230,6 +230,9 @@ export const tr = {
 
     freeReady:
       'Alanın sınırında bir noktada durun ve Başlat’a basın. Bitirmek için bu noktaya geri döneceksiniz.',
+    /** After Alan Ekle in free mode: `finished` areas are done. */
+    nextPartStart: (finished: number) =>
+      `${finished}. alan tamamlandı. ${finished + 1}. alanın sınırında bir noktada durun ve Başlat’a basın. Bitirmek için bu noktaya geri döneceksiniz.`,
     startSampling: (seconds: number) =>
       `Başlangıç noktası kaydediliyor, en az ${seconds} saniye sürer. Telefonu sabit tutun, yürümeyin.`,
     /** `seconds`: how long standing still at a corner takes to mark it. */
@@ -247,7 +250,7 @@ export const tr = {
     paused:
       'Ölçüm duraklatıldı, iz kaydedilmiyor. Sürdürmek için Devam Et’e basın.',
     freeDone:
-      'Alan kapatıldı. Haritada şekli kontrol edin, doğruysa Kaydet’e basın.',
+      'Alan kapatıldı. Haritada şekli kontrol edin. Bu bölgeye başka alan eklemek için Alan Ekle’ye, bittiyse Kaydet’e basın.',
     /** Review before the side is picked. */
     freeSideNeeded: `Alan kapatıldı. Önce alanın tarafını seçin: ${SIDE_CHOICES}.`,
 

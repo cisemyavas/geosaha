@@ -63,7 +63,7 @@ function quadMeasure(): QuadMeasure {
   };
 }
 
-function freeMeasure(): FreeMeasure {
+function freeMeasure(overrides: Partial<FreeMeasure> = {}): FreeMeasure {
   return {
     points: CORNERS,
     startPoint: CORNERS[0] ?? null,
@@ -85,6 +85,7 @@ function freeMeasure(): FreeMeasure {
     finishedParts: [],
     addPart: jest.fn(),
     cancelAddPart: jest.fn(),
+    ...overrides,
   };
 }
 
@@ -106,14 +107,21 @@ async function renderQuad(side: Side | null, phase: 'review' | 'measuring' = 're
   );
 }
 
-async function renderFree(side: Side | null) {
+const onAddPart = jest.fn();
+
+async function renderFree(
+  side: Side | null,
+  phase: 'review' | 'ready' = 'review',
+  overrides: Partial<FreeMeasure> = {},
+) {
   await render(
     <FreePanel
-      free={freeMeasure()}
-      phase="review"
+      free={freeMeasure(overrides)}
+      phase={phase}
       canCapture
       editingPoints={false}
       onToggleEditPoints={jest.fn()}
+      onAddPart={onAddPart}
       onCancel={jest.fn()}
       side={side}
       onSideChange={onSideChange}
@@ -173,6 +181,50 @@ describe('quad review panel', () => {
     await renderQuad(null, 'measuring');
 
     expect(screen.queryByRole('radio', { name: 'Left' })).not.toBeOnTheScreen();
+  });
+});
+
+describe('free mode region', () => {
+  const FINISHED = [{ id: 'p1', points: CORNERS, side: 'L' as const }];
+
+  it('keeps Alan Ekle shut until a side is picked', async () => {
+    await renderFree(null);
+    expect(button(t.measure.addPart)).toBeDisabled();
+  });
+
+  it('adds the area once a side is picked', async () => {
+    await renderFree('R');
+
+    await fireEvent.press(button(t.measure.addPart));
+
+    expect(onAddPart).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the save Birlikte Kaydet when the region has more than one area', async () => {
+    await renderFree('RL', 'review', { finishedParts: FINISHED });
+
+    expect(button(t.measure.saveTogether)).toBeEnabled();
+  });
+
+  it('offers to take the closed area back until Başlat', async () => {
+    const cancelAddPart = jest.fn();
+    await renderFree(null, 'ready', {
+      points: [],
+      startPoint: null,
+      closed: false,
+      finishedParts: FINISHED,
+      cancelAddPart,
+    });
+
+    expect(button(t.measure.start)).toBeOnTheScreen();
+    await fireEvent.press(button(t.measure.cancelAddPart));
+    expect(cancelAddPart).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no way back for the first area', async () => {
+    await renderFree(null, 'ready', { points: [], startPoint: null, closed: false });
+
+    expect(screen.queryByRole('button', { name: t.measure.cancelAddPart })).not.toBeOnTheScreen();
   });
 });
 

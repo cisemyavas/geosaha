@@ -51,6 +51,7 @@ const BACK_AT_START: ClosureResult = {
 
 function free(overrides: Partial<FreeGuideInput> = {}): FreeGuideInput {
   return {
+    finishedParts: 0,
     location: FOUND,
     offline: false,
     phase: 'measuring',
@@ -332,6 +333,27 @@ describe('mapGuide', () => {
   });
 });
 
+describe('freeGuide in a region', () => {
+  it('sends the surveyor to the next area’s start after Alan Ekle', () => {
+    expect(
+      freeGuide(free({ phase: 'ready', finishedParts: 1 })).message?.text,
+    ).toBe(t.guide.nextPartStart(1));
+  });
+
+  it('asks the side of the second area by its number', () => {
+    expect(
+      freeGuide(free({ phase: 'review', finishedParts: 1, sideMissing: true }))
+        .message?.text,
+    ).toBe(t.guide.quadSideNeeded(2));
+  });
+
+  it('offers Birlikte Kaydet once the second area has its side', () => {
+    expect(
+      freeGuide(free({ phase: 'review', finishedParts: 1 })).message?.text,
+    ).toBe(t.guide.regionDone(2));
+  });
+});
+
 describe('freeGuide', () => {
   it('asks for Başlat at the start point', () => {
     expect(freeGuide(free({ phase: 'ready' })).message?.text).toBe(
@@ -449,7 +471,9 @@ describe('button names in the card', () => {
     ['quadDone add', t.guide.quadDone, t.measure.addPart],
     ['regionDone save', t.guide.regionDone(2), t.measure.saveTogether],
     ['regionDone add', t.guide.regionDone(2), t.measure.addPart],
-    ['freeDone', t.guide.freeDone, t.measure.save],
+    ['freeDone save', t.guide.freeDone, t.measure.save],
+    ['freeDone add', t.guide.freeDone, t.measure.addPart],
+    ['nextPartStart', t.guide.nextPartStart(1), t.measure.start],
     ['reordered', t.guide.reordered(t.measure.save), t.measure.save],
     ['closeReady', t.guide.closeReady, t.measure.closeArea],
     ['paused', t.guide.paused, t.measure.resume],

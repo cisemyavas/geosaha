@@ -72,10 +72,12 @@ export default function MeasureScreen() {
 
   // Areas of the region finished with Alan Ekle: drawn and framed with the
   // current one, but fixed, so only the area being measured has markers.
-  const finishedParts = mode === 'quad' ? quad.finishedParts : null;
+  const finishedParts = mode === 'free' ? free.finishedParts : quad.finishedParts;
   const regionPoints = useMemo(
     () =>
-      finishedParts ? [...allPoints({ parts: finishedParts }), ...points] : points,
+      finishedParts.length > 0
+        ? [...allPoints({ parts: finishedParts }), ...points]
+        : points,
     [finishedParts, points],
   );
 
@@ -100,6 +102,7 @@ export default function MeasureScreen() {
           settling: free.progress?.settling ?? false,
           pending: free.pending !== null,
           event: free.event,
+          finishedParts: free.finishedParts.length,
           closure: free.closure,
           distanceToStartM: free.distanceToStartM,
         })
@@ -136,7 +139,7 @@ export default function MeasureScreen() {
 
   // The surveyor walks to the next area from here: the map follows again even
   // if it was panned to inspect the finished one.
-  const { addPart } = quad;
+  const addPart = mode === 'free' ? free.addPart : quad.addPart;
   const addPartAndFollow = useCallback(() => {
     setFollowing(true);
     addPart();
@@ -194,8 +197,8 @@ export default function MeasureScreen() {
       >
         {mode === 'free' ? <TrackPolyline track={draft.track} /> : null}
 
-        {finishedParts?.map((part) => (
-          <MeasurePolygon key={part.id} points={part.points} mode="quad" closed />
+        {finishedParts.map((part) => (
+          <MeasurePolygon key={part.id} points={part.points} mode={mode} closed />
         ))}
 
         {mode === 'free' && free.startPoint && phase !== 'review' ? (
@@ -323,6 +326,7 @@ export default function MeasureScreen() {
             canCapture={canCapture}
             editingPoints={editingPoints}
             onToggleEditPoints={() => setEditingPoints((value) => !value)}
+            onAddPart={addPartAndFollow}
             onCancel={cancelMeasurement}
             side={draft.side}
             onSideChange={setSide}

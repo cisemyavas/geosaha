@@ -1,6 +1,7 @@
 import { Pause, Trash2 } from 'lucide-react-native';
 
 import { Button, IconButton, Pulse, Row } from '@/components/ui';
+import { quadSaveLabel } from '@/features/guide';
 import { useSaveMeasurement, type FreeMeasure } from '@/features/measure';
 import { t } from '@/i18n';
 import type { DraftPhase, Side } from '@/types/domain';
@@ -15,6 +16,8 @@ export type FreePanelProps = {
   canCapture: boolean;
   editingPoints: boolean;
   onToggleEditPoints: () => void;
+  /** Alan Ekle. The screen wraps it to resume following the surveyor. */
+  onAddPart: () => void;
   onCancel: () => void;
   /** Side of the walked area; null until picked. */
   side: Side | null;
@@ -31,6 +34,7 @@ export function FreePanel({
   canCapture,
   editingPoints,
   onToggleEditPoints,
+  onAddPart,
   onCancel,
   side,
   onSideChange,
@@ -38,6 +42,10 @@ export function FreePanel({
   const { saving, save } = useSaveMeasurement(free.validation);
 
   const busy = free.progress !== null;
+  const sideMissing = side === null;
+  // After Alan Ekle, until Başlat: the closed area can still be taken back.
+  const backToLastPart =
+    free.points.length === 0 && free.finishedParts.length > 0;
 
   if (phase === 'ready') {
     // The start point's fix never settled: take it again, or keep it.
@@ -62,13 +70,30 @@ export function FreePanel({
       );
     }
 
-    return (
+    const startButton = (
       <MeasureActionButton
         label={busy ? t.measure.capturing : t.measure.start}
         onPress={() => void free.start()}
         disabled={!canCapture || busy}
         ring={samplingRing(free.progress)}
       />
+    );
+    if (!backToLastPart) return startButton;
+
+    return (
+      <>
+        {startButton}
+        <Row gap="md">
+          <Button
+            label={t.measure.cancelAddPart}
+            variant="secondary"
+            size="lg"
+            disabled={busy}
+            onPress={free.cancelAddPart}
+            style={{ flex: 1 }}
+          />
+        </Row>
+      </>
     );
   }
 
@@ -95,10 +120,24 @@ export function FreePanel({
         <SidePicker value={side} onChange={onSideChange} />
 
         <MeasureActionButton
-          label={saving ? t.measure.saving : t.measure.save}
+          label={
+            saving
+              ? t.measure.saving
+              : quadSaveLabel(free.finishedParts.length)
+          }
           tone="success"
           onPress={save}
-          disabled={saving || side === null}
+          disabled={saving || sideMissing}
+        />
+
+        {/* The region grows from here, as in quad mode. */}
+        <Button
+          label={t.measure.addPart}
+          variant="secondary"
+          size="lg"
+          fullWidth
+          disabled={saving || editingPoints || sideMissing}
+          onPress={onAddPart}
         />
 
         <Row gap="md">

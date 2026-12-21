@@ -68,6 +68,8 @@ export type QuadGuideInput = MeasureGuideInput & {
 };
 
 export type FreeGuideInput = MeasureGuideInput & {
+  /** Areas of the region already finished with Alan Ekle. */
+  finishedParts: number;
   closure: ClosureResult;
   distanceToStartM: number | null;
 };
@@ -266,11 +268,24 @@ export function freeGuide(input: FreeGuideInput): Guide {
 function freeStep(input: FreeGuideInput): GuideMessage {
   switch (input.phase) {
     case 'ready':
-      return step(t.guide.freeReady);
+      return step(
+        input.finishedParts > 0
+          ? t.guide.nextPartStart(input.finishedParts)
+          : t.guide.freeReady,
+      );
     case 'paused':
       return { text: t.guide.paused, kind: 'problem' };
     case 'review':
-      return reviewStep(input, t.guide.freeDone, null, t.guide.freeSideNeeded);
+      return reviewStep(
+        input,
+        input.finishedParts > 0
+          ? t.guide.regionDone(input.finishedParts + 1)
+          : t.guide.freeDone,
+        null,
+        input.finishedParts > 0
+          ? t.guide.quadSideNeeded(input.finishedParts + 1)
+          : t.guide.freeSideNeeded,
+      );
     case 'measuring':
       // Back at the start beats the corner news: closing is the next step.
       if (!input.closure.allowed && input.event === 'cornerAdded') {
