@@ -11,7 +11,7 @@ Sınırda yürüyün ya da dört köşeyi işaretleyin. GeoSaha alanı çizer, t
 [![Expo SDK 58](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white)](https://docs.expo.dev/)
 [![React Native 0.88](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)](https://reactnative.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/testler-571%20ge%C3%A7iyor-2EA44F?logo=jest&logoColor=white)](#kalite)
+[![Tests](https://img.shields.io/badge/testler-586%20ge%C3%A7iyor-2EA44F?logo=jest&logoColor=white)](#kalite)
 [![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS-0E7C66)](#kurulum)
 [![License: MIT](https://img.shields.io/badge/lisans-MIT-yellow.svg)](LICENSE)
 
@@ -46,7 +46,7 @@ Tasarımın merkezinde **sahada, güneş altında, tek elle çalışan biri** va
 | **Ne zaman?** | Köşeleri belli, düzgün alanlar | Eğri ya da düzensiz sınırlar |
 | **Nasıl?** | Dört köşede durup düğmeye basılır | Sınır boyunca yürünür ve başlangıca dönülür |
 | **Köşeler** | Her köşe 10–20 saniyelik GPS örneklemesiyle alınır | 3 saniye durulan yer otomatik köşe olur, telefon titrer |
-| **Ek yetenek** | Birden çok alan tek bir **bölge** olarak kaydedilir, dosyada her alan ayrı bir Polygon'dur | Yürünen izin tamamı telefonda saklanır |
+| **Ek yetenek** | Birden çok alan tek bir **bölge** olarak kaydedilir, dosyada her alan ayrı bir Polygon'dur | Birden çok alan tek bir **bölge** olarak kaydedilir, yürünen izin tamamı telefonda saklanır |
 
 ### 🎯 Doğruluk için mühendislik
 
@@ -113,7 +113,7 @@ Her ölçüm, alanın adı ve ID'si yazılarak başlar.
 
 **Dörtgen modu:** Başlat'a basın, ilk köşeye gidin ve düğmeye basın. Telefonu sabit tuttuğunuz en az 10 saniyede köşe kaydedilir. Dört köşeden sonra alanın tarafını seçer, şekli kontrol edip kaydedersiniz. Aynı bölgede başka bir alan da varsa *Alan Ekle* ile devam eder, onun da tarafını seçer ve hepsini tek kayıt olarak saklarsınız.
 
-**Serbest mod:** Sınırda bir noktada durup Başlat'a basın ve sınır boyunca yürüyün. Köşelerde birkaç saniye durduğunuzda telefon titrer ve köşe işaretlenir. Başlangıca döndüğünüzde *Alanı Kapat* düğmesi belirir. Alanı kapattıktan sonra tarafını seçip kaydedersiniz.
+**Serbest mod:** Sınırda bir noktada durup Başlat'a basın ve sınır boyunca yürüyün. Köşelerde birkaç saniye durduğunuzda telefon titrer ve köşe işaretlenir. Başlangıca döndüğünüzde *Alanı Kapat* düğmesi belirir. Alanı kapattıktan sonra tarafını seçip kaydedersiniz. Aynı bölgede başka bir alan da varsa *Alan Ekle*'ye basar, yeni alanın sınırına yürür ve orada yeniden Başlat'a basarsınız. Aradaki yürüyüş kaydedilmez. Her alanın tarafını ayrı seçer, hepsini *Birlikte Kaydet* ile tek kayıt olarak saklarsınız.
 
 ---
 
@@ -270,12 +270,12 @@ Anahtar tanımlı değilse derleme bilerek durur, haritası açılmayan bir APK 
 ## Kalite
 
 ```bash
-npx jest            # 42 test dosyası, 571 test
+npx jest            # 43 test dosyası, 586 test
 npx tsc --noEmit    # tip denetimi
 npx expo lint       # lint
 ```
 
-- **571 birim testi** geometri, GPS ortalama, kapanış kuralları, iz kaydı, GeoJSON dosya biçimi, store geçişleri, yönerge kartı metinleri ve renk kontrastlarını kapsar.
+- **586 birim testi** geometri, GPS ortalama, kapanış kuralları, iz kaydı, GeoJSON dosya biçimi, store geçişleri, yönerge kartı metinleri ve renk kontrastlarını kapsar.
 - Üretilen GeoJSON dosyası, beklenen örnek dosyayla karakter karakter karşılaştırılarak test edilir.
 - Yönerge kartı bir düğmeyi anıyorsa, testler o düğmenin etiketinin birebir aynı olduğunu doğrular.
 - Kalıcı veri sürümlenmiştir. Eski sürümle kaydedilmiş alanlar yeni sürüme otomatik ve testli olarak taşınır.
@@ -303,9 +303,9 @@ npx expo lint       # lint
 
 ## In English
 
-**GeoSaha** is an offline-first mobile app that turns an ordinary phone into a field area-surveying tool. Walk the boundary (free mode) or stand at four corners (quad mode). GeoSaha cleans and averages the GPS readings, builds a validated polygon and stores it on the device. Each area is exported as its own standards-compliant **GeoJSON (RFC 7946)** file that carries the area ID and a side (Right-Left, Left or Right) for every part. The file opens directly in QGIS and can be downloaded to a folder of your choice or shared.
+**GeoSaha** is an offline-first mobile app that turns an ordinary phone into a field area-surveying tool. Walk the boundary (free mode) or stand at four corners (quad mode); in both modes several areas can be saved together as one region. GeoSaha cleans and averages the GPS readings, builds a validated polygon and stores it on the device. Each area is exported as its own standards-compliant **GeoJSON (RFC 7946)** file that carries the area ID and a side (Right-Left, Left or Right) for every part. The file opens directly in QGIS and can be downloaded to a folder of your choice or shared.
 
-Under the hood it uses inverse-variance weighted GPS averaging with outlier rejection, a settle detector for corner captures, a 1-D Kalman filter with jump rejection for walked tracks, metre-based Douglas–Peucker simplification, self-intersection repair and pre-save validation. It is built with Expo SDK 58, React Native, TypeScript and Zustand, and covered by 571 unit tests. The UI is designed for outdoor use: measured WCAG contrast for sunlight, 48 dp touch targets and a single guide card that tells first-time users exactly what to do next. The interface is currently in Turkish.
+Under the hood it uses inverse-variance weighted GPS averaging with outlier rejection, a settle detector for corner captures, a 1-D Kalman filter with jump rejection for walked tracks, metre-based Douglas–Peucker simplification, self-intersection repair and pre-save validation. It is built with Expo SDK 58, React Native, TypeScript and Zustand, and covered by 586 unit tests. The UI is designed for outdoor use: measured WCAG contrast for sunlight, 48 dp touch targets and a single guide card that tells first-time users exactly what to do next. The interface is currently in Turkish.
 
 Use cases include agriculture, park and landscape management, construction site surveys, insurance damage assessment, disaster response, forestry, solar-farm feasibility, municipal inventories, archaeology and GIS education.
 
