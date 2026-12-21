@@ -11,7 +11,7 @@ Sınırda yürüyün ya da dört köşeyi işaretleyin. GeoSaha alanı çizer, t
 [![Expo SDK 58](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white)](https://docs.expo.dev/)
 [![React Native 0.88](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)](https://reactnative.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/testler-586%20ge%C3%A7iyor-2EA44F?logo=jest&logoColor=white)](#kalite)
+![Tests](https://img.shields.io/badge/testler-586%20ge%C3%A7iyor-2EA44F?logo=jest&logoColor=white)
 [![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS-0E7C66)](#kurulum)
 [![License: MIT](https://img.shields.io/badge/lisans-MIT-yellow.svg)](LICENSE)
 
@@ -264,40 +264,6 @@ npx eas-cli@latest build --profile preview --platform android
 ```
 
 Anahtar tanımlı değilse derleme bilerek durur, haritası açılmayan bir APK üretilmez. Google Cloud Console'da anahtarı uygulamanın paket adı ve imza parmak iziyle sınırlamanız önerilir.
-
----
-
-## Kalite
-
-```bash
-npx jest            # 43 test dosyası, 586 test
-npx tsc --noEmit    # tip denetimi
-npx expo lint       # lint
-```
-
-- **586 birim testi** geometri, GPS ortalama, kapanış kuralları, iz kaydı, GeoJSON dosya biçimi, store geçişleri, yönerge kartı metinleri ve renk kontrastlarını kapsar.
-- Üretilen GeoJSON dosyası, beklenen örnek dosyayla karakter karakter karşılaştırılarak test edilir.
-- Yönerge kartı bir düğmeyi anıyorsa, testler o düğmenin etiketinin birebir aynı olduğunu doğrular.
-- Kalıcı veri sürümlenmiştir. Eski sürümle kaydedilmiş alanlar yeni sürüme otomatik ve testli olarak taşınır.
-
----
-
-## Gizlilik ve güvenlik
-
-- **Hesap, sunucu ve takip yok.** Tüm ölçümler yalnızca telefonda saklanır. Ölçüm verisi, siz paylaşmadıkça cihazdan çıkmaz.
-- **Konum yalnızca uygulama açıkken kullanılır.** Arka planda konum izni istenmez. Uygulamadan çıkıldığında ölçüm duraklar.
-- **Kullanılmayan Android izinleri** (depolama, üstte gösterme, açılışta başlama) derlemeden açıkça çıkarılmıştır. Dosya indirmek için de depolama izni gerekmez: dosya, sistemin klasör seçicisinde seçtiğiniz klasöre yazılır.
-- **Gizli anahtarlar depoda yer almaz.** `.env.local`, imza dosyaları (`*.jks`, `*.p12`, `*.key`…) ve yerel ayarlar `.gitignore` ile dışarıda tutulur.
-
----
-
-## Yol haritası
-
-- [ ] İngilizce arayüz
-- [ ] KML ve Shapefile dışa aktarma
-- [ ] İsteğe bağlı yüzölçümü gösterimi (m², dönüm, hektar)
-- [ ] Harici RTK/GNSS alıcı desteği (santimetre hassasiyeti için)
-- [ ] Ekip içi paylaşım ve bulut yedekleme
 
 ---
 
